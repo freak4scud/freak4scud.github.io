@@ -5,6 +5,9 @@ import { finalize, mergeAll } from '../../shared/rank';
 import { apiUrl } from './platform';
 import { HAS_GOOGLE, searchGoogle } from './google';
 import { ApifySkipped, HAS_APIFY, searchApify } from './apify';
+import { HAS_FOURSQUARE, searchFoursquare } from './foursquare';
+import { offChainCounts } from './openfoodfacts';
+import { enrichWithOff } from '../../shared/openfoodfacts';
 import type { Place, SourceStatus } from '../../shared/types';
 
 const LATER = 'Versuche es später nochmal.';
@@ -77,7 +80,7 @@ export async function searchPlaces(
   return withApify({ id: 'apify', ok: false, count: 0, skipped: 'lädt noch …' });
 }
 
-type SrcId = 'osm' | 'google' | 'apify';
+type SrcId = 'osm' | 'google' | 'apify' | 'foursquare';
 
 /**
  * Statische Seite: alle Quellen starten gleichzeitig, und die erste, die Orte liefert, wird sofort
@@ -97,8 +100,12 @@ function searchStatic(
     ['osm', queryOverpass(buildOverpassQuery(intent, lat, lon, radius, 25), { timeoutMs: 15_000 }).then((els) => mapOsmElements(els, intent))],
   ];
   if (HAS_GOOGLE) jobs.push(['google', searchGoogle(intent, lat, lon, radius)]);
+  if (HAS_FOURSQUARE) jobs.push(['foursquare', searchFoursquare(intent, q, lat, lon, radius)]);
   if (HAS_APIFY) jobs.push(['apify', searchApify(intent, q, lat, lon, radius)]);
   const fast = jobs.filter(([id]) => id !== 'apify').length;
+  // Open Food Facts liefert keine Orte, sondern welche Ketten passende Produkte führen; wird nachträglich angewendet.
+  let off: Map<string, number> | null = null;
+  const offJob = offChainCounts(intent, q).catch(() => null);
 
   const done = new Map<SrcId, Place[] | Error>();
   const build = (): SearchResponse => {
@@ -128,13 +135,17 @@ function searchStatic(
       cached: false,
       fetchedAt: new Date().toISOString(),
       sources,
-      places: finalize(mergeAll(lists), lat, lon, radius).slice(0, 120),
+      places: enrichWithOff(finalize(mergeAll(lists), lat, lon, radius).slice(0, 120), off),
       notice,
     };
   };
 
   return new Promise((resolve, reject) => {
     let shown = false;
+    offJob.then((c) => {
+      off = c;
+      if (shown && c?.size) onUpdate?.(build());
+    });
     const settle = (id: SrcId, v: Place[] | Error) => {
       done.set(id, v);
       const all = done.size === jobs.length;
@@ -307,13 +318,29 @@ const APIFY_SOURCE: SourceInfo = {
   active: HAS_APIFY,
 };
 
+const FOURSQUARE_SOURCE: SourceInfo = {
+  id: 'foursquare',
+  label: 'Foursquare',
+  note: 'Bewertungen (0–10, umgerechnet), Tipps und Fotos. Abgefragt über unseren Server, Ergebnisse 7 Tage zwischengespeichert.',
+  active: HAS_FOURSQUARE,
+};
+
+const OFF_SOURCE: SourceInfo = {
+  id: 'openfoodfacts',
+  label: 'Open Food Facts',
+  note: 'Offene Produktdatenbank: zeigt bei Supermärkten, ob die Kette passende Produkte führt (z. B. glutenfrei, vegan, Guinness).',
+  active: true,
+};
+
 export async function fetchSources(): Promise<{ sources: SourceInfo[]; refresh: string }> {
   if (STATIC)
     return {
       sources: [
         { id: 'osm', label: 'OpenStreetMap', note: 'Kostenlos, offene Daten (ODbL). Orte, Öffnungszeiten, Ernährungsmerkmale. Keine Bewertungen.', active: true },
         GOOGLE_SOURCE,
+        FOURSQUARE_SOURCE,
         APIFY_SOURCE,
+        OFF_SOURCE,
       ],
       refresh: '',
     };
