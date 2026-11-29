@@ -21,10 +21,10 @@ export interface ApifyPlace {
 }
 
 const RULES: [RegExp, CategoryId][] = [
-  [/kneipe|pub|bar\b|bars\b|cocktail|biergarten|brauerei|brauhaus|club|weinstube|lounge/i, 'kneipen'],
+  [/kneipe|pub|bar\b|bars\b|cocktail|bier|brauerei|brauhaus|club|weinstube|lounge/i, 'kneipen'],
   [/café|cafe|kaffee|bäckerei|konditorei|eis|patisserie|backwaren|frühstück/i, 'cafes'],
   [/supermarkt|markt|laden|geschäft|shop|kiosk|lebensmittel|getränke|handel|reformhaus|drogerie|feinkost|metzgerei/i, 'einkaufen'],
-  [/restaurant|imbiss|grill|pizz|döner|burger|küche|bistro|snack|pommes|fritten|steak|sushi|essen/i, 'restaurants'],
+  [/restaurant|imbiss|takeaway|fast-food|fish|grill|pizz|döner|burger|küche|bistro|snack|pommes|fritten|steak|sushi|essen/i, 'restaurants'],
 ];
 
 export function categorizeApify(names: string[]): CategoryId {

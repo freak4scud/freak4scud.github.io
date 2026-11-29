@@ -9,6 +9,8 @@ describe('Apify (Google Maps)', () => {
     expect(categorizeApify(['Irish Pub'])).toBe('kneipen');
     expect(categorizeApify(['Bäckerei'])).toBe('cafes');
     expect(categorizeApify(['Supermarkt'])).toBe('einkaufen');
+    expect(categorizeApify(['Bierhalle'])).toBe('kneipen');
+    expect(categorizeApify(['Fish-&-Chips-Takeaway'])).toBe('restaurants');
   });
   it('macht aus Apify-Treffern Orte und führt sie mit OSM zusammen', () => {
     const intent = resolveIntent('Pommes');

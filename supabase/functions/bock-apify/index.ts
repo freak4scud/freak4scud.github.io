@@ -11,7 +11,7 @@ const CORS = {
 const CACHE_DAYS = 7;
 const MAX_PLACES = Number(Deno.env.get('APIFY_MAX_PLACES') ?? 20);
 const DAILY_RUNS = Number(Deno.env.get('APIFY_DAILY_RUNS') ?? 40);
-const MAX_USD_PER_RUN = Deno.env.get('APIFY_MAX_USD_PER_RUN') ?? '0.25';
+const MAX_USD_PER_RUN = Deno.env.get('APIFY_MAX_USD_PER_RUN') ?? '0.5';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
