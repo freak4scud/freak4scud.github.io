@@ -1,0 +1,15 @@
+{
+  "name": "Heute hab ich Bock auf!",
+  "short_name": "Bock auf",
+  "description": "Finde in deiner Nähe, worauf du Bock hast.",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#3f5b60",
+  "theme_color": "#344c50",
+  "lang": "de",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

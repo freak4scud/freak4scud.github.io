@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Bock auf</string>
+    <string name="title_activity_main">Bock auf</string>
+    <string name="package_name">de.heutehabichbockauf.app</string>
+    <string name="custom_url_scheme">de.heutehabichbockauf.app</string>
+</resources>
