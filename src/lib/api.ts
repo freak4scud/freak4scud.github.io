@@ -34,6 +34,7 @@ export async function searchPlaces(
   if (!refresh && hit && Date.now() - hit.at < MEMO_MS) return hit.res;
 
   const intent = resolveIntent(q);
+  if (STATIC) return searchStatic(q, intent, lat, lon, radius, memoKey, onUpdate);
   const apify = HAS_APIFY ? searchApify(intent, q, lat, lon, radius) : null;
   apify?.catch(() => {});
 
@@ -74,6 +75,89 @@ export async function searchPlaces(
     (err) => onUpdate?.(withApify(err instanceof ApifySkipped ? { id: 'apify', ok: false, count: 0, skipped: err.message } : { id: 'apify', ok: false, count: 0, error: 'nicht erreichbar' })),
   );
   return withApify({ id: 'apify', ok: false, count: 0, skipped: 'lädt noch …' });
+}
+
+type SrcId = 'osm' | 'google' | 'apify';
+
+/**
+ * Statische Seite: alle Quellen starten gleichzeitig, und die erste, die Orte liefert, wird sofort
+ * angezeigt. Jede weitere Antwort wird per onUpdate dazugemischt. So bestimmt die schnellste Quelle
+ * die Wartezeit, nicht die langsamste.
+ */
+function searchStatic(
+  q: string,
+  intent: ReturnType<typeof resolveIntent>,
+  lat: number,
+  lon: number,
+  radius: number,
+  memoKey: string,
+  onUpdate?: (res: SearchResponse) => void,
+): Promise<SearchResponse> {
+  const jobs: [SrcId, Promise<Place[]>][] = [
+    ['osm', queryOverpass(buildOverpassQuery(intent, lat, lon, radius, 25), { timeoutMs: 15_000 }).then((els) => mapOsmElements(els, intent))],
+  ];
+  if (HAS_GOOGLE) jobs.push(['google', searchGoogle(intent, lat, lon, radius)]);
+  if (HAS_APIFY) jobs.push(['apify', searchApify(intent, q, lat, lon, radius)]);
+  const fast = jobs.filter(([id]) => id !== 'apify').length;
+
+  const done = new Map<SrcId, Place[] | Error>();
+  const build = (): SearchResponse => {
+    const sources: SourceStatus[] = jobs.map(([id]) => {
+      const v = done.get(id);
+      if (v === undefined) return { id, ok: false, count: 0, skipped: 'lädt noch …' };
+      if (v instanceof ApifySkipped) return { id, ok: false, count: 0, skipped: v.message };
+      if (v instanceof Error) return { id, ok: false, count: 0, error: 'nicht erreichbar' };
+      return { id, ok: true, count: v.length };
+    });
+    const lists = jobs.map(([id]) => done.get(id)).filter((v): v is Place[] => Array.isArray(v));
+    const osm = done.get('osm');
+    const g = done.get('google');
+    const notice =
+      osm instanceof Error && done.size === jobs.length && !lists.some((l) => l.length)
+        ? OSM_DOWN
+        : osm instanceof Error
+          ? 'OpenStreetMap antwortet gerade nicht, deshalb kommen die Orte nur aus Google Maps.'
+          : g instanceof Error
+            ? `Google ist gerade nicht erreichbar, deshalb fehlen Bewertungen und Fotos. ${LATER}`
+            : undefined;
+    return {
+      query: q,
+      intent: { id: intent.id, label: intent.label, kind: intent.kind },
+      center: { lat, lon },
+      radiusM: radius,
+      cached: false,
+      fetchedAt: new Date().toISOString(),
+      sources,
+      places: finalize(mergeAll(lists), lat, lon, radius).slice(0, 120),
+      notice,
+    };
+  };
+
+  return new Promise((resolve, reject) => {
+    let shown = false;
+    const settle = (id: SrcId, v: Place[] | Error) => {
+      done.set(id, v);
+      const all = done.size === jobs.length;
+      const anyOk = [...done.values()].some((x) => Array.isArray(x));
+      const anyPlaces = [...done.values()].some((x) => Array.isArray(x) && x.length > 0);
+      const fastDone = jobs.filter(([j]) => j !== 'apify' && done.has(j)).length === fast;
+      if (!shown) {
+        // Sofort zeigen, sobald es Orte gibt, oder wenn die schnellen Quellen fertig sind (auch ohne Treffer).
+        if (anyPlaces || (fastDone && anyOk) || all) {
+          if (!anyOk) return reject(new Error(HAS_GOOGLE || HAS_APIFY ? `Die Suchdienste sind gerade nicht erreichbar. ${LATER}` : OSM_DOWN.replace(', deshalb fehlen Orte', '')));
+          shown = true;
+          const r = build();
+          if (all) memo.set(memoKey, { at: Date.now(), res: r });
+          resolve(r);
+        }
+        return;
+      }
+      const r = build();
+      if (all) memo.set(memoKey, { at: Date.now(), res: r });
+      onUpdate?.(r);
+    };
+    for (const [id, p] of jobs) p.then((v) => settle(id, v), (e) => settle(id, e instanceof Error ? e : new Error(String(e))));
+  });
 }
 
 async function searchFast(q: string, lat: number, lon: number, radius: number, refresh: boolean): Promise<SearchResponse> {

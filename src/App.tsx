@@ -275,7 +275,7 @@ export default function App() {
           {q && loc && <button className="btn small" onClick={() => run(q)}><Icon name="refresh" size={15} /> Neu versuchen</button>}
         </div>
       )}
-      {loading && <div className="loading"><div className="spinner" /> Suche nach „{q}“ … <span className="muted small">{slow ? 'OpenStreetMap antwortet gerade langsam, einen Moment noch.' : ''}</span></div>}
+      {loading && <div className="loading"><div className="spinner" /> Suche nach „{q}“ … <span className="muted small">{slow ? 'Die Quellen antworten gerade langsam, einen Moment noch.' : ''}</span></div>}
 
       {tab === 'suche' && res && !loading && (
         <>
