@@ -1,5 +1,5 @@
 export type CategoryId = 'einkaufen' | 'kneipen' | 'restaurants' | 'cafes' | 'sonstiges';
-export type SourceId = 'osm' | 'google' | 'yelp' | 'foursquare' | 'tripadvisor' | 'community';
+export type SourceId = 'osm' | 'google' | 'apify' | 'yelp' | 'foursquare' | 'tripadvisor' | 'community';
 
 export interface SourceRating {
   source: SourceId;

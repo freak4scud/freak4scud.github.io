@@ -103,7 +103,10 @@ export default function App() {
     const slowTimer = setTimeout(() => setSlow(true), 6000);
     setError('');
     try {
-      const r = await searchPlaces(t, loc.lat, loc.lon, prefs.radius, refresh);
+      const r = await searchPlaces(t, loc.lat, loc.lon, prefs.radius, refresh, (later) =>
+        // Nachzügler (Google Maps über Apify) nur übernehmen, wenn noch dieselbe Suche angezeigt wird.
+        setRes((cur) => (cur && cur.query === later.query && cur.center.lat === later.center.lat && cur.radiusM === later.radiusM ? later : cur)),
+      );
       setRes(r);
       setCat('alle');
       update((p) => ({ recent: [t, ...p.recent.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, 8) }));
@@ -343,7 +346,7 @@ export default function App() {
 
           <footer className="sources-foot">
             {res.sources.map((s) => (
-              <span key={s.id} title={s.error ?? s.skipped ?? ''}><span className={`dot ${s.ok ? 'on' : ''}`} /> {({ osm: 'OpenStreetMap', google: 'Google', yelp: 'Yelp', community: 'Community', foursquare: 'Foursquare', tripadvisor: 'Tripadvisor' } as Record<string, string>)[s.id]} {s.ok ? s.count : ''}</span>
+              <span key={s.id} title={s.error ?? s.skipped ?? ''}><span className={`dot ${s.ok ? 'on' : ''}`} /> {({ osm: 'OpenStreetMap', google: 'Google', apify: 'Google Maps', yelp: 'Yelp', community: 'Community', foursquare: 'Foursquare', tripadvisor: 'Tripadvisor' } as Record<string, string>)[s.id]} {s.ok ? s.count : s.skipped === 'lädt noch …' ? '…' : ''}</span>
             ))}
             <span>Stand: {new Date(res.fetchedAt).toLocaleDateString('de-DE')}</span>
             <button className="link" onClick={() => run(res.query, true)}><Icon name="refresh" size={13} /> Neu laden</button>

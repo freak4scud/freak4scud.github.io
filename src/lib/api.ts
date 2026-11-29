@@ -4,6 +4,7 @@ import { buildOverpassQuery, mapOsmElements, queryOverpass, type OsmElement } fr
 import { finalize, mergeAll } from '../../shared/rank';
 import { apiUrl } from './platform';
 import { HAS_GOOGLE, searchGoogle } from './google';
+import { ApifySkipped, HAS_APIFY, searchApify } from './apify';
 import type { Place, SourceStatus } from '../../shared/types';
 
 const LATER = 'Versuche es später nochmal.';
@@ -16,7 +17,66 @@ const MEMO_MS = 10 * 60_000;
 /** Static hosting without server functions (e.g. GitHub Pages): only OpenStreetMap, asked from the browser. */
 const STATIC = import.meta.env.VITE_STATIC === '1';
 
-export async function searchPlaces(q: string, lat: number, lon: number, radius: number, refresh = false): Promise<SearchResponse> {
+/**
+ * Meta-Suche: alle Quellen werden gleichzeitig gefragt. Das erste Ergebnis kommt, sobald die schnellen
+ * Quellen da sind; Google Maps über Apify braucht 10–30 s und wird per onUpdate nachgereicht.
+ */
+export async function searchPlaces(
+  q: string,
+  lat: number,
+  lon: number,
+  radius: number,
+  refresh = false,
+  onUpdate?: (res: SearchResponse) => void,
+): Promise<SearchResponse> {
+  const memoKey = `${q.toLowerCase()}|${lat.toFixed(3)}|${lon.toFixed(3)}|${radius}`;
+  const hit = memo.get(memoKey);
+  if (!refresh && hit && Date.now() - hit.at < MEMO_MS) return hit.res;
+
+  const intent = resolveIntent(q);
+  const apify = HAS_APIFY ? searchApify(intent, q, lat, lon, radius) : null;
+  apify?.catch(() => {});
+
+  let res: SearchResponse;
+  try {
+    res = await searchFast(q, lat, lon, radius, refresh);
+  } catch (e) {
+    // Alle schnellen Quellen gestört: dann eben nur Google Maps über Apify.
+    const places = apify ? await apify.catch(() => null) : null;
+    if (!places?.length) throw e;
+    res = {
+      query: q,
+      intent: { id: intent.id, label: intent.label, kind: intent.kind },
+      center: { lat, lon },
+      radiusM: radius,
+      fetchedAt: new Date().toISOString(),
+      cached: false,
+      sources: [{ id: 'apify', ok: true, count: places.length }],
+      places: finalize(places, lat, lon, radius).slice(0, 120),
+      notice: (e as Error).message,
+    };
+    return res;
+  }
+  if (!apify) return res;
+
+  const base = res;
+  const withApify = (status: SourceStatus, places?: Place[]): SearchResponse => ({
+    ...base,
+    sources: [...base.sources.filter((s) => s.id !== 'apify'), status],
+    places: places ? finalize(mergeAll([base.places, places]), lat, lon, radius).slice(0, 120) : base.places,
+  });
+  apify.then(
+    (places) => {
+      const r2 = withApify({ id: 'apify', ok: true, count: places.length }, places);
+      memo.set(memoKey, { at: Date.now(), res: r2 });
+      onUpdate?.(r2);
+    },
+    (err) => onUpdate?.(withApify(err instanceof ApifySkipped ? { id: 'apify', ok: false, count: 0, skipped: err.message } : { id: 'apify', ok: false, count: 0, error: 'nicht erreichbar' })),
+  );
+  return withApify({ id: 'apify', ok: false, count: 0, skipped: 'lädt noch …' });
+}
+
+async function searchFast(q: string, lat: number, lon: number, radius: number, refresh: boolean): Promise<SearchResponse> {
   const memoKey = `${q.toLowerCase()}|${lat.toFixed(3)}|${lon.toFixed(3)}|${radius}`;
   const hit = memo.get(memoKey);
   if (!refresh && hit && Date.now() - hit.at < MEMO_MS) return hit.res;
@@ -156,12 +216,20 @@ const GOOGLE_SOURCE: SourceInfo = {
   reason: HAS_GOOGLE ? undefined : 'Noch kein Google-Schlüssel hinterlegt',
 };
 
+const APIFY_SOURCE: SourceInfo = {
+  id: 'apify',
+  label: 'Google Maps über Apify',
+  note: 'Bewertungen, Fotos und Öffnungszeiten aus Google Maps. Braucht 10–30 Sekunden und wird nachgeladen; Ergebnisse werden 7 Tage zwischengespeichert.',
+  active: HAS_APIFY,
+};
+
 export async function fetchSources(): Promise<{ sources: SourceInfo[]; refresh: string }> {
   if (STATIC)
     return {
       sources: [
         { id: 'osm', label: 'OpenStreetMap', note: 'Kostenlos, offene Daten (ODbL). Orte, Öffnungszeiten, Ernährungsmerkmale. Keine Bewertungen.', active: true },
         GOOGLE_SOURCE,
+        APIFY_SOURCE,
       ],
       refresh: '',
     };
@@ -169,6 +237,7 @@ export async function fetchSources(): Promise<{ sources: SourceInfo[]; refresh: 
   if (!r.ok) throw new Error('Datenquellen nicht erreichbar');
   const body = (await r.json()) as { sources: SourceInfo[]; refresh: string };
   if (HAS_GOOGLE) body.sources = [GOOGLE_SOURCE, ...body.sources.filter((x) => x.id !== 'google')];
+  body.sources.push(APIFY_SOURCE);
   return body;
 }
 
