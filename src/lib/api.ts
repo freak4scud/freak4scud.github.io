@@ -6,6 +6,7 @@ import { apiUrl } from './platform';
 import { HAS_GOOGLE, searchGoogle } from './google';
 import { ApifySkipped, HAS_APIFY, searchApify } from './apify';
 import { HAS_FOURSQUARE, searchFoursquare } from './foursquare';
+import { HAS_TRIPADVISOR, searchTripadvisor } from './tripadvisor';
 import { offChainCounts } from './openfoodfacts';
 import { enrichWithOff } from '../../shared/openfoodfacts';
 import type { Place, SourceStatus } from '../../shared/types';
@@ -80,7 +81,7 @@ export async function searchPlaces(
   return withApify({ id: 'apify', ok: false, count: 0, skipped: 'lädt noch …' });
 }
 
-type SrcId = 'osm' | 'google' | 'apify' | 'foursquare';
+type SrcId = 'osm' | 'google' | 'apify' | 'foursquare' | 'tripadvisor';
 
 /**
  * Statische Seite: alle Quellen starten gleichzeitig, und die erste, die Orte liefert, wird sofort
@@ -101,6 +102,7 @@ function searchStatic(
   ];
   if (HAS_GOOGLE) jobs.push(['google', searchGoogle(intent, lat, lon, radius)]);
   if (HAS_FOURSQUARE) jobs.push(['foursquare', searchFoursquare(intent, q, lat, lon, radius)]);
+  if (HAS_TRIPADVISOR) jobs.push(['tripadvisor', searchTripadvisor(intent, q, lat, lon, radius)]);
   if (HAS_APIFY) jobs.push(['apify', searchApify(intent, q, lat, lon, radius)]);
   const fast = jobs.filter(([id]) => id !== 'apify').length;
   // Open Food Facts liefert keine Orte, sondern welche Ketten passende Produkte führen; wird nachträglich angewendet.
@@ -325,6 +327,13 @@ const FOURSQUARE_SOURCE: SourceInfo = {
   active: HAS_FOURSQUARE,
 };
 
+const TRIPADVISOR_SOURCE: SourceInfo = {
+  id: 'tripadvisor',
+  label: 'Tripadvisor',
+  note: 'Bewertungen und Anzahl der Rezensionen. Abgefragt über unseren Server, 7 Tage zwischengespeichert, Tageslimit gegen Kosten.',
+  active: HAS_TRIPADVISOR,
+};
+
 const OFF_SOURCE: SourceInfo = {
   id: 'openfoodfacts',
   label: 'Open Food Facts',
@@ -339,6 +348,7 @@ export async function fetchSources(): Promise<{ sources: SourceInfo[]; refresh: 
         { id: 'osm', label: 'OpenStreetMap', note: 'Kostenlos, offene Daten (ODbL). Orte, Öffnungszeiten, Ernährungsmerkmale. Keine Bewertungen.', active: true },
         GOOGLE_SOURCE,
         FOURSQUARE_SOURCE,
+        TRIPADVISOR_SOURCE,
         APIFY_SOURCE,
         OFF_SOURCE,
       ],
