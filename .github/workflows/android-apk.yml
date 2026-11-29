@@ -7,6 +7,8 @@ on:
 
 jobs:
   apk:
+    # Im GitHub-Pages-Repo nicht nötig
+    if: ${{ !endsWith(github.repository, '.github.io') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
