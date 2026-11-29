@@ -19,7 +19,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
       - run: npm ci
       - run: npm run build:app
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug --no-daemon
