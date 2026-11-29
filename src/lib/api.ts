@@ -3,6 +3,8 @@ import { resolveIntent } from '../../shared/intents';
 import { buildOverpassQuery, mapOsmElements, queryOverpass, type OsmElement } from '../../shared/overpass';
 import { finalize, mergeAll } from '../../shared/rank';
 import { apiUrl } from './platform';
+import { HAS_GOOGLE, searchGoogle } from './google';
+import type { Place, SourceStatus } from '../../shared/types';
 
 const LATER = 'Versuche es später nochmal.';
 export const OSM_DOWN = `OpenStreetMap ist gerade überlastet oder nicht erreichbar, deshalb fehlen Orte. ${LATER}`;
@@ -20,27 +22,41 @@ export async function searchPlaces(q: string, lat: number, lon: number, radius: 
   if (!refresh && hit && Date.now() - hit.at < MEMO_MS) return hit.res;
 
   const intent = resolveIntent(q);
+  // Google is asked from the browser at the same time as everything else (only with a browser key).
+  const google: Promise<Place[]> | null = HAS_GOOGLE ? searchGoogle(intent, lat, lon, radius) : null;
+  google?.catch(() => {});
+  const base = {
+    query: q,
+    intent: { id: intent.id, label: intent.label, kind: intent.kind },
+    center: { lat, lon },
+    radiusM: radius,
+    cached: false,
+  };
+
   if (STATIC) {
-    let elements: OsmElement[];
-    try {
-      elements = await queryOverpass(buildOverpassQuery(intent, lat, lon, radius, 25), { timeoutMs: 30_000 });
-    } catch {
-      throw new Error(OSM_DOWN.replace(', deshalb fehlen Orte', ''));
+    const [osmR, googleR] = await Promise.allSettled([
+      queryOverpass(buildOverpassQuery(intent, lat, lon, radius, 25), { timeoutMs: 30_000 }).then((els) => mapOsmElements(els, intent)),
+      google ?? Promise.resolve(null),
+    ]);
+    const osmPlaces = osmR.status === 'fulfilled' ? osmR.value : null;
+    const googlePlaces = googleR.status === 'fulfilled' ? googleR.value : null;
+    if (!osmPlaces && !googlePlaces) {
+      throw new Error(HAS_GOOGLE ? `Die Suchdienste sind gerade nicht erreichbar. ${LATER}` : OSM_DOWN.replace(', deshalb fehlen Orte', ''));
     }
-    const osmPlaces = mapOsmElements(elements, intent);
+    const sources: SourceStatus[] = [{ id: 'osm', ok: !!osmPlaces, count: osmPlaces?.length ?? 0, error: osmPlaces ? undefined : 'nicht erreichbar' }];
+    if (HAS_GOOGLE) sources.push({ id: 'google', ok: !!googlePlaces, count: googlePlaces?.length ?? 0, error: googlePlaces ? undefined : 'nicht erreichbar' });
+    const notice = !osmPlaces ? OSM_DOWN : HAS_GOOGLE && !googlePlaces ? `Google ist gerade nicht erreichbar, deshalb fehlen Bewertungen und Fotos. ${LATER}` : undefined;
     const res: SearchResponse = {
-      query: q,
-      intent: { id: intent.id, label: intent.label, kind: intent.kind },
-      center: { lat, lon },
-      radiusM: radius,
+      ...base,
       fetchedAt: new Date().toISOString(),
-      cached: false,
-      sources: [{ id: 'osm', ok: true, count: osmPlaces.length }],
-      places: finalize(osmPlaces, lat, lon, radius).slice(0, 120),
+      sources,
+      places: finalize(mergeAll([googlePlaces ?? [], osmPlaces ?? []]), lat, lon, radius).slice(0, 120),
+      notice,
     };
-    memo.set(memoKey, { at: Date.now(), res });
+    if (!notice) memo.set(memoKey, { at: Date.now(), res });
     return res;
   }
+
   // The server gives Overpass only ~8 s (Netlify limit). If it has not answered after 3 s, the browser
   // starts asking Overpass itself in parallel (no time limit) and we use whichever OSM answer arrives.
   const browserCtrl = new AbortController();
@@ -58,16 +74,13 @@ export async function searchPlaces(q: string, lat: number, lon: number, radius: 
     try {
       const osmPlaces = mapOsmElements(await startBrowser(), intent);
       res = {
-        query: q,
-        intent: { id: intent.id, label: intent.label, kind: intent.kind },
-        center: { lat, lon },
-        radiusM: radius,
+        ...base,
         fetchedAt: new Date().toISOString(),
-        cached: false,
         sources: [{ id: 'osm', ok: true, count: osmPlaces.length }],
         places: finalize(osmPlaces, lat, lon, radius).slice(0, 120),
-        notice: `Bewertungen und Fotos fehlen gerade, weil unser Suchdienst gestört ist. ${LATER}`,
+        notice: `Einige Bewertungen und Fotos fehlen gerade, weil unser Suchdienst gestört ist. ${LATER}`,
       };
+      if (google) res = await addGoogle(res, google, lat, lon, radius);
       memo.set(memoKey, { at: Date.now(), res });
       return res;
     } catch {
@@ -90,8 +103,20 @@ export async function searchPlaces(q: string, lat: number, lon: number, radius: 
   } else {
     browserCtrl.abort(); // server already had the OSM data
   }
+  if (google) res = await addGoogle(res, google, lat, lon, radius);
   memo.set(memoKey, { at: Date.now(), res });
   return res;
+}
+
+/** Merges the browser's Google results into a server answer. */
+async function addGoogle(res: SearchResponse, google: Promise<Place[]>, lat: number, lon: number, radius: number): Promise<SearchResponse> {
+  const others = res.sources.filter((s) => s.id !== 'google');
+  try {
+    const g = await google;
+    return { ...res, places: finalize(mergeAll([g, res.places]), lat, lon, radius).slice(0, 120), sources: [...others, { id: 'google', ok: true, count: g.length }] };
+  } catch {
+    return { ...res, sources: [...others, { id: 'google', ok: false, count: 0, error: 'nicht erreichbar' }] };
+  }
 }
 
 async function fetchServer(q: string, lat: number, lon: number, radius: number, refresh: boolean): Promise<SearchResponse> {
@@ -123,15 +148,28 @@ export interface SourceInfo {
   reason?: string;
 }
 
+const GOOGLE_SOURCE: SourceInfo = {
+  id: 'google',
+  label: 'Google Maps',
+  note: 'Bewertungen, Fotos und Rezensionen. Wird direkt aus der App abgefragt, parallel zu den anderen Quellen.',
+  active: HAS_GOOGLE,
+  reason: HAS_GOOGLE ? undefined : 'Noch kein Google-Schlüssel hinterlegt',
+};
+
 export async function fetchSources(): Promise<{ sources: SourceInfo[]; refresh: string }> {
   if (STATIC)
     return {
-      sources: [{ id: 'osm', label: 'OpenStreetMap', note: 'Kostenlos, offene Daten (ODbL). Orte, Öffnungszeiten, Ernährungsmerkmale. Keine Bewertungen.', active: true }],
+      sources: [
+        { id: 'osm', label: 'OpenStreetMap', note: 'Kostenlos, offene Daten (ODbL). Orte, Öffnungszeiten, Ernährungsmerkmale. Keine Bewertungen.', active: true },
+        GOOGLE_SOURCE,
+      ],
       refresh: '',
     };
   const r = await fetch(apiUrl('/api/sources'));
   if (!r.ok) throw new Error('Datenquellen nicht erreichbar');
-  return r.json();
+  const body = (await r.json()) as { sources: SourceInfo[]; refresh: string };
+  if (HAS_GOOGLE) body.sources = [GOOGLE_SOURCE, ...body.sources.filter((x) => x.id !== 'google')];
+  return body;
 }
 
 /** Address → coordinates via OpenStreetMap Nominatim (for when GPS is not allowed). */

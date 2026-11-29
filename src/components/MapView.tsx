@@ -5,6 +5,8 @@ import type { Place } from '../../shared/types';
 import { CATEGORIES } from '../../shared/categories';
 import { MAX_RADIUS, MIN_RADIUS, formatRadius, snapRadius } from '../../shared/radius';
 import { iconSvg, type IconName } from './Icon';
+import { HAS_GOOGLE, loadGoogleMaps } from '../lib/google';
+import { distanceM } from '../../shared/geo';
 
 interface Props {
   places: Place[];
@@ -15,7 +17,111 @@ interface Props {
   onSearchArea: (a: { lat: number; lon: number; radiusM: number }) => void;
 }
 
-export function MapView({ places, center, radiusM, onOpen, onSearchArea }: Props) {
+/** Google Maps when a browser key is configured, otherwise the free OpenStreetMap map. */
+export function MapView(props: Props) {
+  return HAS_GOOGLE ? <GoogleMapView {...props} /> : <LeafletMapView {...props} />;
+}
+
+const pinIcon = (p: Place) => (CATEGORIES.find((c) => c.id === p.category)?.icon ?? 'pin') as IconName;
+
+function SearchAreaButton({ area, onSearch }: { area: { lat: number; lon: number; radiusM: number } | null; onSearch: () => void }) {
+  return area ? (
+    <button className="btn primary map-search" onClick={onSearch}>
+      Hier suchen · {formatRadius(area.radiusM)}
+    </button>
+  ) : null;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function GoogleMapView({ places, center, radiusM, onOpen, onSearchArea }: Props) {
+  const el = useRef<HTMLDivElement>(null);
+  const gm = useRef<any>(null);
+  const map = useRef<any>(null);
+  const overlays = useRef<any[]>([]);
+  const programmatic = useRef(false);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [area, setArea] = useState<{ lat: number; lon: number; radiusM: number } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadGoogleMaps()
+      .then((maps) => {
+        if (cancelled || !el.current) return;
+        gm.current = maps;
+        const m = new maps.Map(el.current, {
+          center: { lat: center.lat, lng: center.lon },
+          zoom: 14,
+          clickableIcons: false,
+          streetViewControl: false,
+          mapTypeControl: false,
+          fullscreenControl: false,
+          gestureHandling: 'greedy',
+        });
+        m.addListener('idle', () => {
+          if (programmatic.current) {
+            programmatic.current = false;
+            return;
+          }
+          const b = m.getBounds();
+          const c = m.getCenter();
+          if (!b || !c) return;
+          const ne = b.getNorthEast();
+          const half = Math.min(distanceM(c.lat(), c.lng(), ne.lat(), c.lng()), distanceM(c.lat(), c.lng(), c.lat(), ne.lng()));
+          setArea({ lat: c.lat(), lon: c.lng(), radiusM: snapRadius(Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, half))) });
+        });
+        map.current = m;
+        setReady(true);
+      })
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const maps = gm.current;
+    const m = map.current;
+    if (!ready || !maps || !m) return;
+    overlays.current.forEach((o) => o.setMap(null));
+    overlays.current = [];
+    setArea(null);
+    const c = { lat: center.lat, lng: center.lon };
+    const circle = new maps.Circle({ map: m, center: c, radius: radiusM, strokeColor: '#e7a77c', strokeWeight: 2, fillColor: '#f6c9a3', fillOpacity: 0.08, clickable: false });
+    const me = new maps.Marker({
+      map: m,
+      position: c,
+      title: 'Suchmittelpunkt',
+      icon: { path: maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#2b7cff', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 },
+      zIndex: 1000,
+    });
+    overlays.current.push(circle, me);
+    for (const p of places) {
+      const color = p.match.level === 'confirmed' ? '#2f9e6a' : '#e08a3c';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="42" viewBox="0 0 34 42"><path d="M17 41C17 41 2 26 2 16a15 15 0 0 1 30 0c0 10-15 25-15 25z" fill="#fff" stroke="${color}" stroke-width="2.5"/><g transform="translate(8 7)" color="#1d2b2e">${iconSvg(pinIcon(p), 18)}</g></svg>`;
+      const mk = new maps.Marker({
+        map: m,
+        position: { lat: p.lat, lng: p.lon },
+        title: p.name,
+        icon: { url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`, scaledSize: new maps.Size(34, 42), anchor: new maps.Point(17, 41) },
+      });
+      mk.addListener('click', () => onOpen(p));
+      overlays.current.push(mk);
+    }
+    programmatic.current = true;
+    m.fitBounds(circle.getBounds(), 12);
+  }, [ready, places, center.lat, center.lon, radiusM]);
+
+  if (failed) return <LeafletMapView places={places} center={center} radiusM={radiusM} onOpen={onOpen} onSearchArea={onSearchArea} />;
+  return (
+    <div className="map-wrap">
+      <div ref={el} className="map" />
+      <SearchAreaButton area={area} onSearch={() => { if (area) onSearchArea(area); setArea(null); }} />
+    </div>
+  );
+}
+
+function LeafletMapView({ places, center, radiusM, onOpen, onSearchArea }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -58,7 +164,7 @@ export function MapView({ places, center, radiusM, onOpen, onSearchArea }: Props
     const circle = L.circle([center.lat, center.lon], { radius: radiusM, color: '#e7a77c', weight: 2, fillColor: '#f6c9a3', fillOpacity: 0.08, interactive: false }).addTo(g);
     L.circleMarker([center.lat, center.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#2b7cff', fillOpacity: 1 }).addTo(g).bindTooltip('Suchmittelpunkt');
     for (const p of places) {
-      const icon = (CATEGORIES.find((c) => c.id === p.category)?.icon ?? 'pin') as IconName;
+      const icon = pinIcon(p);
       const mk = L.marker([p.lat, p.lon], {
         icon: L.divIcon({ className: `pin pin-${p.match.level}`, html: `<span>${iconSvg(icon, 17)}</span>`, iconSize: [34, 34], iconAnchor: [17, 34] }),
         title: p.name,
@@ -74,11 +180,7 @@ export function MapView({ places, center, radiusM, onOpen, onSearchArea }: Props
   return (
     <div className="map-wrap">
       <div ref={el} className="map" />
-      {area && (
-        <button className="btn primary map-search" onClick={() => { onSearchArea(area); setArea(null); }}>
-          Hier suchen · {formatRadius(area.radiusM)}
-        </button>
-      )}
+      <SearchAreaButton area={area} onSearch={() => { if (area) onSearchArea(area); setArea(null); }} />
     </div>
   );
 }
