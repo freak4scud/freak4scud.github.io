@@ -1,8 +1,7 @@
 name: Android-App bauen
 
+# Im Pages-Repo baut github-pages.yml die APK mit. Diese Datei ist für ein eigenes App-Repo.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:

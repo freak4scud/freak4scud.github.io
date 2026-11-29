@@ -108,6 +108,11 @@ export function Landing() {
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="z. B. Guinness, glutenfrei, Pizza …" aria-label="Suchbegriff" enterKeyHint="search" />
                 <button className="btn primary">Los</button>
               </form>
+              {apk && (
+                <a className="btn primary hero-apk" href={APK_URL} download>
+                  <Icon name="phone" /> Android-App herunterladen
+                </a>
+              )}
               <div className="hero-loc">
                 <span className="muted">In der Nähe von</span>
                 <button className="loc-chip" onClick={() => setShowLoc(true)}>
@@ -167,20 +172,24 @@ export function Landing() {
         <section id="app" className="site-section">
           <div className="site-inner">
             <h2 className="site-h2">Die App für dein Handy</h2>
-            <p className="site-sub">Dieselbe App überall: im Browser, als Android-App oder auf dem iPhone-Home-Bildschirm.</p>
+            <p className="site-sub">Als eigenständige App für Android zum Herunterladen – oder direkt im Browser.</p>
             <div className="get-grid">
               <article className="get-card">
                 <div className="feature-icon"><Icon name="phone" /></div>
-                <h3>Android</h3>
+                <h3>Android-App</h3>
                 {apk ? (
                   <>
-                    <p>Die Android-App herunterladen und öffnen. Beim ersten Mal fragt Android, ob du Apps aus dieser Quelle erlauben willst.</p>
-                    <a className="btn primary" href={APK_URL} download>App laden (APK)</a>
+                    <p>Eigenständige App zum Installieren. So geht's:</p>
+                    <ol className="install-steps">
+                      <li>Auf <b>„App herunterladen“</b> tippen.</li>
+                      <li>Die Datei öffnen. Android fragt einmal, ob du Apps aus dieser Quelle (z. B. Chrome) erlauben willst – <b>„Zulassen“</b>.</li>
+                      <li><b>„Installieren“</b> tippen. Die App erscheint auf dem Startbildschirm.</li>
+                    </ol>
+                    <a className="btn primary" href={APK_URL} download>App herunterladen</a>
                   </>
                 ) : (
-                  <p>Öffne diese Seite in Chrome auf dem Handy und tippe auf „Installieren“ bzw. im Menü auf „App installieren“.</p>
+                  <p>Die Android-App wird gerade gebaut und erscheint hier in wenigen Minuten zum Herunterladen.</p>
                 )}
-                {installEvt && !ios && <button className="btn" onClick={() => installEvt.prompt()}>Als Web-App installieren</button>}
               </article>
               <article className="get-card">
                 <div className="feature-icon"><Icon name="phone" /></div>
