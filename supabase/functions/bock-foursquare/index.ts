@@ -36,6 +36,8 @@ Deno.serve(async (req) => {
   const { data: hit } = await db.from('bock_foursquare_cache').select('results, created_at').eq('key', key).gte('created_at', since).maybeSingle();
   if (hit) return json({ results: hit.results, cached: true, fetchedAt: hit.created_at });
 
+  // Vorerst aus (30.11.: Foursquare verlangt bezahltes Guthaben). Einschalten mit Secret FOURSQUARE_ENABLED=1.
+  if (Deno.env.get('FOURSQUARE_ENABLED') !== '1') return json({ results: [], skipped: 'Foursquare ist ausgeschaltet' });
   const token = Deno.env.get('FOURSQUARE_API_KEY');
   if (!token) return json({ results: [], skipped: 'Foursquare-Schlüssel fehlt (Secret FOURSQUARE_API_KEY)' });
 
