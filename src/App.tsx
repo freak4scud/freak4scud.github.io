@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Place, SearchResponse } from '../shared/types';
 import { CATEGORIES } from '../shared/categories';
-import { searchPlaces, geocode } from './lib/api';
+import { searchPlaces, geocode, addGoogleRatings, hasGoogle, CAN_ADD_GOOGLE } from './lib/api';
 import { usePrefs } from './lib/prefs';
 import { isOpen, loadHoursLib } from './lib/hours';
 import { PlaceCard } from './components/PlaceCard';
@@ -32,6 +32,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [slow, setSlow] = useState(false);
   const [error, setError] = useState('');
+  const [gBusy, setGBusy] = useState(false);
   const [cat, setCat] = useState<string>('alle');
   const [view, setView] = useState<'liste' | 'karte'>('liste');
   const [sort, setSort] = useState<Sort>('empfohlen');
@@ -288,6 +289,27 @@ export default function App() {
             </div>
             <button className="btn small reset" onClick={resetSearch}><Icon name="reset" size={16} /> Suche zurücksetzen</button>
           </div>
+
+          {CAN_ADD_GOOGLE && !hasGoogle(res) && (
+            <div className="google-cta">
+              <button className="btn small" disabled={gBusy} onClick={async () => {
+                setGBusy(true);
+                const base = res;
+                try {
+                  const r2 = await addGoogleRatings(base);
+                  setRes((cur) => (cur === base ? r2 : cur));
+                } finally {
+                  setGBusy(false);
+                }
+              }}>
+                <Icon name="globe" size={15} /> {gBusy ? 'Google-Bewertungen werden geladen …' : 'Google-Bewertungen anzeigen'}
+              </button>
+              {(() => {
+                const g = res.sources.find((s) => s.id === 'google' || s.id === 'apify');
+                return g && !g.ok ? <span className="muted small">{g.skipped ? `Google gerade nicht verfügbar: ${g.skipped}.` : 'Google ist gerade nicht erreichbar.'}</span> : null;
+              })()}
+            </div>
+          )}
 
           {res.notice && (
             <div className="notice-box" role="status">

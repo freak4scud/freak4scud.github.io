@@ -1,6 +1,7 @@
 import type { Place } from '../../shared/types';
 import type { Intent } from '../../shared/intents';
-import { GOOGLE_FIELDS, googleQueries, mapGooglePlaces, type GPlace } from '../../shared/google';
+import { googleQueries, mapGooglePlaces, type GPlace } from '../../shared/google';
+import { ApifySkipped } from './apify';
 
 /**
  * Browser key for Google Maps + Places (New). It is restricted to our websites in the
@@ -9,33 +10,29 @@ import { GOOGLE_FIELDS, googleQueries, mapGooglePlaces, type GPlace } from '../.
 export const GOOGLE_KEY: string = import.meta.env.VITE_GOOGLE_MAPS_KEY ?? '';
 export const HAS_GOOGLE = GOOGLE_KEY.length > 0;
 
-const photoUrl = (name: string) =>
-  `https://places.googleapis.com/v1/${name}/media?maxWidthPx=900&key=${encodeURIComponent(GOOGLE_KEY)}`;
+const URL_BASE: string = import.meta.env.VITE_SUPABASE_URL ?? '';
+const ANON: string = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+/** Google-Karte statt OpenStreetMap-Karte. Aus, weil jede Kartenansicht bei Google bezahlt wird. */
+export const GOOGLE_MAP = HAS_GOOGLE && import.meta.env.VITE_GOOGLE_MAP === '1';
+/** Google-Bewertungen auf Knopfdruck über die Supabase-Funktion bock-google (Zwischenspeicher + Monatsdeckel). */
+export const HAS_GOOGLE_RATINGS = HAS_GOOGLE && !!URL_BASE && !!ANON;
 
-/** All Google text searches for one intent, sent at the same time. */
-export async function searchGoogle(intent: Intent, lat: number, lon: number, radiusM: number, signal?: AbortSignal): Promise<Place[]> {
-  const results = await Promise.allSettled(
-    googleQueries(intent).map(async (textQuery) => {
-      const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
-        method: 'POST',
-        signal,
-        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': GOOGLE_KEY, 'X-Goog-FieldMask': GOOGLE_FIELDS },
-        body: JSON.stringify({
-          textQuery,
-          languageCode: 'de',
-          pageSize: 20,
-          locationBias: { circle: { center: { latitude: lat, longitude: lon }, radius: Math.min(radiusM, 50000) } },
-        }),
-      });
-      if (!r.ok) throw new Error(`Google ${r.status}`);
-      const json = (await r.json()) as { places?: GPlace[] };
-      return mapGooglePlaces(json.places ?? [], intent, textQuery, photoUrl);
-    }),
-  );
-  const ok = results.filter((r): r is PromiseFulfilledResult<Place[]> => r.status === 'fulfilled');
-  if (!ok.length) throw (results[0] as PromiseRejectedResult).reason;
-  const seen = new Set<string>();
-  return ok.flatMap((r) => r.value).filter((p) => (seen.has(p.key) ? false : (seen.add(p.key), true)));
+/**
+ * Google-Bewertungen für eine Suche. Läuft über bock-google: gleiche Suche in derselben Gegend kommt 7 Tage
+ * aus dem geteilten Zwischenspeicher, und ist das Monatskontingent erreicht, kommt ApifySkipped.
+ */
+export async function searchGoogle(intent: Intent, lat: number, lon: number, radiusM: number): Promise<Place[]> {
+  const queries = googleQueries(intent);
+  const r = await fetch(`${URL_BASE}/functions/v1/bock-google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}` },
+    body: JSON.stringify({ queries, lat, lon, radiusM, key: GOOGLE_KEY }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const body = (await r.json().catch(() => null)) as { places?: (GPlace & { queryUsed?: string })[]; skipped?: string; error?: string } | null;
+  if (!r.ok || !body) throw new Error(body?.error ?? `Google ${r.status}`);
+  if (body.skipped) throw new ApifySkipped(body.skipped);
+  return (body.places ?? []).flatMap((g) => mapGooglePlaces([g], intent, g.queryUsed ?? queries[0]));
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

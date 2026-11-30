@@ -3,7 +3,8 @@ import { resolveIntent } from '../../shared/intents';
 import { buildOverpassQuery, mapOsmElements, queryOverpass, type OsmElement } from '../../shared/overpass';
 import { finalize, mergeAll } from '../../shared/rank';
 import { apiUrl } from './platform';
-import { HAS_GOOGLE, searchGoogle } from './google';
+import { HAS_GOOGLE, HAS_GOOGLE_RATINGS, searchGoogle } from './google';
+import { cacheGet, cachePut } from './cache';
 import { ApifySkipped, HAS_APIFY, searchApify } from './apify';
 import { HAS_FOURSQUARE, searchFoursquare } from './foursquare';
 import { HAS_TRIPADVISOR, searchTripadvisor } from './tripadvisor';
@@ -38,7 +39,12 @@ export async function searchPlaces(
   if (!refresh && hit && Date.now() - hit.at < MEMO_MS) return hit.res;
 
   const intent = resolveIntent(q);
-  if (STATIC) return searchStatic(q, intent, lat, lon, radius, memoKey, onUpdate);
+  if (STATIC) {
+    // Zwischenspeicher auf dem Gerät: gleiche Suche in derselben Gegend 1 Tag lang ohne Netz.
+    const local = refresh ? null : cacheGet<SearchResponse>(`res|${memoKey}`, BASE_TTL_MS);
+    if (local) return { ...local, cached: true };
+    return searchStatic(q, intent, lat, lon, radius, memoKey, onUpdate);
+  }
   const apify = HAS_APIFY ? searchApify(intent, q, lat, lon, radius) : null;
   apify?.catch(() => {});
 
@@ -81,6 +87,77 @@ export async function searchPlaces(
   return withApify({ id: 'apify', ok: false, count: 0, skipped: 'lädt noch …' });
 }
 
+const BASE_TTL_MS = 24 * 3600_000;
+const GOOGLE_TTL_MS = 7 * 24 * 3600_000;
+const SUPA_URL: string = import.meta.env.VITE_SUPABASE_URL ?? '';
+const SUPA_ANON: string = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+
+/** Ergebnisse ohne Störungshinweis kommen in den Speicher (Arbeitsspeicher 10 min, Gerät 1 Tag). */
+function remember(memoKey: string, r: SearchResponse) {
+  if (r.notice) return;
+  memo.set(memoKey, { at: Date.now(), res: r });
+  cachePut(`res|${memoKey}`, r);
+}
+
+const googleKey = (q: string, lat: number, lon: number, radius: number) => `${q.toLowerCase()}|${lat.toFixed(2)}|${lon.toFixed(2)}|${radius}`;
+
+/**
+ * OpenStreetMap über den geteilten Zwischenspeicher bock-osm (1 Tag, für alle Nutzer). Der Standort wird
+ * auf ~100 m gerundet, damit Nachbarn dieselbe Abfrage teilen. Ist die Funktion gestört, fragt der Browser
+ * Overpass direkt.
+ */
+async function osmCached(intent: ReturnType<typeof resolveIntent>, lat: number, lon: number, radius: number): Promise<OsmElement[]> {
+  const query = buildOverpassQuery(intent, Number(lat.toFixed(3)), Number(lon.toFixed(3)), radius, 25);
+  if (SUPA_URL && SUPA_ANON) {
+    try {
+      const r = await fetch(`${SUPA_URL}/functions/v1/bock-osm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPA_ANON, Authorization: `Bearer ${SUPA_ANON}` },
+        body: JSON.stringify({ query }),
+        signal: AbortSignal.timeout(25_000),
+      });
+      const body = (await r.json().catch(() => null)) as { elements?: OsmElement[] } | null;
+      if (r.ok && Array.isArray(body?.elements)) return body.elements;
+    } catch {
+      /* direkt weiter */
+    }
+  }
+  return queryOverpass(query, { timeoutMs: 15_000 });
+}
+
+/** Ob für dieses Ergebnis Google-Bewertungen nachgeladen werden können (und noch nicht da sind). */
+export const CAN_ADD_GOOGLE = HAS_GOOGLE_RATINGS || HAS_APIFY;
+export const hasGoogle = (res: SearchResponse) => res.sources.some((s) => (s.id === 'google' || s.id === 'apify') && s.ok);
+
+/**
+ * Google-Bewertungen auf Knopfdruck: über bock-google (geteilter Zwischenspeicher 7 Tage, Monatsdeckel),
+ * ohne Google-Schlüssel über Apify. Das Ergebnis wird auf dem Gerät 7 Tage gemerkt.
+ */
+export async function addGoogleRatings(res: SearchResponse): Promise<SearchResponse> {
+  const intent = resolveIntent(res.query);
+  const { lat, lon } = res.center;
+  const id: SrcId = HAS_GOOGLE_RATINGS ? 'google' : 'apify';
+  let status: SourceStatus;
+  let extra: Place[] = [];
+  try {
+    extra = HAS_GOOGLE_RATINGS ? await searchGoogle(intent, lat, lon, res.radiusM) : await searchApify(intent, res.query, lat, lon, res.radiusM);
+    status = { id, ok: true, count: extra.length };
+    cachePut(`g|${googleKey(res.query, lat, lon, res.radiusM)}`, { id, places: extra });
+  } catch (e) {
+    status = e instanceof ApifySkipped ? { id, ok: false, count: 0, skipped: e.message } : { id, ok: false, count: 0, error: 'nicht erreichbar' };
+  }
+  const out: SearchResponse = {
+    ...res,
+    sources: [...res.sources.filter((s) => s.id !== 'google' && s.id !== 'apify'), status],
+    places: extra.length ? finalize(mergeAll([extra, res.places]), lat, lon, res.radiusM).slice(0, 120) : res.places,
+  };
+  if (status.ok) {
+    const memoKey = `${res.query.toLowerCase()}|${lat.toFixed(3)}|${lon.toFixed(3)}|${res.radiusM}`;
+    remember(memoKey, out);
+  }
+  return out;
+}
+
 type SrcId = 'osm' | 'google' | 'apify' | 'foursquare' | 'tripadvisor';
 
 /**
@@ -97,13 +174,13 @@ function searchStatic(
   memoKey: string,
   onUpdate?: (res: SearchResponse) => void,
 ): Promise<SearchResponse> {
-  const jobs: [SrcId, Promise<Place[]>][] = [
-    ['osm', queryOverpass(buildOverpassQuery(intent, lat, lon, radius, 25), { timeoutMs: 15_000 }).then((els) => mapOsmElements(els, intent))],
-  ];
-  if (HAS_GOOGLE) jobs.push(['google', searchGoogle(intent, lat, lon, radius)]);
+  // Grundsuche nur mit kostenlosen Quellen. Google kommt erst auf Knopfdruck (addGoogleRatings).
+  const jobs: [SrcId, Promise<Place[]>][] = [['osm', osmCached(intent, lat, lon, radius).then((els) => mapOsmElements(els, intent))]];
   if (HAS_FOURSQUARE) jobs.push(['foursquare', searchFoursquare(intent, q, lat, lon, radius)]);
   if (HAS_TRIPADVISOR) jobs.push(['tripadvisor', searchTripadvisor(intent, q, lat, lon, radius)]);
-  if (HAS_APIFY) jobs.push(['apify', searchApify(intent, q, lat, lon, radius)]);
+  // Google-Bewertungen, die auf diesem Gerät schon einmal geholt wurden, kosten nichts und kommen gleich mit.
+  const gLocal = cacheGet<{ id: SrcId; places: Place[] }>(`g|${googleKey(q, lat, lon, radius)}`, GOOGLE_TTL_MS);
+  if (gLocal) jobs.push([gLocal.id, Promise.resolve(gLocal.places)]);
   const fast = jobs.filter(([id]) => id !== 'apify').length;
   // Open Food Facts liefert keine Orte, sondern welche Ketten passende Produkte führen; wird nachträglich angewendet.
   let off: Map<string, number> | null = null;
@@ -125,7 +202,7 @@ function searchStatic(
       osm instanceof Error && done.size === jobs.length && !lists.some((l) => l.length)
         ? OSM_DOWN
         : osm instanceof Error
-          ? 'OpenStreetMap antwortet gerade nicht, deshalb kommen die Orte nur aus Google Maps.'
+          ? 'OpenStreetMap antwortet gerade nicht, deshalb fehlen einige Orte.'
           : g instanceof Error
             ? `Google ist gerade nicht erreichbar, deshalb fehlen Bewertungen und Fotos. ${LATER}`
             : undefined;
@@ -157,16 +234,16 @@ function searchStatic(
       if (!shown) {
         // Sofort zeigen, sobald es Orte gibt, oder wenn die schnellen Quellen fertig sind (auch ohne Treffer).
         if (anyPlaces || (fastDone && anyOk) || all) {
-          if (!anyOk) return reject(new Error(HAS_GOOGLE || HAS_APIFY ? `Die Suchdienste sind gerade nicht erreichbar. ${LATER}` : OSM_DOWN.replace(', deshalb fehlen Orte', '')));
+          if (!anyOk) return reject(new Error(HAS_FOURSQUARE || HAS_TRIPADVISOR ? `Die Suchdienste sind gerade nicht erreichbar. ${LATER}` : OSM_DOWN.replace(', deshalb fehlen Orte', '')));
           shown = true;
           const r = build();
-          if (all) memo.set(memoKey, { at: Date.now(), res: r });
+          if (all) remember(memoKey, r);
           resolve(r);
         }
         return;
       }
       const r = build();
-      if (all) memo.set(memoKey, { at: Date.now(), res: r });
+      if (all) remember(memoKey, r);
       onUpdate?.(r);
     };
     for (const [id, p] of jobs) p.then((v) => settle(id, v), (e) => settle(id, e instanceof Error ? e : new Error(String(e))));
@@ -308,7 +385,7 @@ export interface SourceInfo {
 const GOOGLE_SOURCE: SourceInfo = {
   id: 'google',
   label: 'Google Maps',
-  note: 'Bewertungen, Fotos und Rezensionen. Wird direkt aus der App abgefragt, parallel zu den anderen Quellen.',
+  note: 'Bewertungen und Rezensionen auf Knopfdruck. Gleiche Suchen kommen 7 Tage aus dem Zwischenspeicher; ein Monatsdeckel hält die Kosten im Freikontingent.',
   active: HAS_GOOGLE,
   reason: HAS_GOOGLE ? undefined : 'Noch kein Google-Schlüssel hinterlegt',
 };
@@ -316,8 +393,8 @@ const GOOGLE_SOURCE: SourceInfo = {
 const APIFY_SOURCE: SourceInfo = {
   id: 'apify',
   label: 'Google Maps über Apify',
-  note: 'Bewertungen, Fotos und Öffnungszeiten aus Google Maps. Braucht 10–30 Sekunden und wird nachgeladen; Ergebnisse werden 7 Tage zwischengespeichert.',
-  active: HAS_APIFY,
+  note: 'Ersatz für Google-Bewertungen, wenn kein Google-Schlüssel da ist. Auf Knopfdruck, braucht 10–30 Sekunden; Ergebnisse werden 7 Tage zwischengespeichert.',
+  active: HAS_APIFY && !HAS_GOOGLE,
 };
 
 const FOURSQUARE_SOURCE: SourceInfo = {

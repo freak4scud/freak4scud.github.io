@@ -5,7 +5,7 @@ import type { Place } from '../../shared/types';
 import { CATEGORIES } from '../../shared/categories';
 import { MAX_RADIUS, MIN_RADIUS, formatRadius, snapRadius } from '../../shared/radius';
 import { iconSvg, type IconName } from './Icon';
-import { HAS_GOOGLE, loadGoogleMaps } from '../lib/google';
+import { GOOGLE_MAP, loadGoogleMaps } from '../lib/google';
 import { distanceM } from '../../shared/geo';
 
 interface Props {
@@ -17,9 +17,9 @@ interface Props {
   onSearchArea: (a: { lat: number; lon: number; radiusM: number }) => void;
 }
 
-/** Google Maps when a browser key is configured, otherwise the free OpenStreetMap map. */
+/** Kostenlose OpenStreetMap-Karte; Google-Karte nur mit VITE_GOOGLE_MAP=1 (jede Ansicht kostet bei Google). */
 export function MapView(props: Props) {
-  return HAS_GOOGLE ? <GoogleMapView {...props} /> : <LeafletMapView {...props} />;
+  return GOOGLE_MAP ? <GoogleMapView {...props} /> : <LeafletMapView {...props} />;
 }
 
 const pinIcon = (p: Place) => (CATEGORIES.find((c) => c.id === p.category)?.icon ?? 'pin') as IconName;
