@@ -407,7 +407,7 @@ const FOURSQUARE_SOURCE: SourceInfo = {
 const TRIPADVISOR_SOURCE: SourceInfo = {
   id: 'tripadvisor',
   label: 'Tripadvisor',
-  note: 'Bewertungen und Anzahl der Rezensionen. Abgefragt über unseren Server, 7 Tage zwischengespeichert, Tageslimit gegen Kosten.',
+  note: 'Bewertungen und Anzahl der Rezensionen. Abgefragt über unseren Server, 7 Tage zwischengespeichert, höchstens 3 neue Suchen pro Tag, damit es im Gratis-Kontingent bleibt.',
   active: HAS_TRIPADVISOR,
 };
 

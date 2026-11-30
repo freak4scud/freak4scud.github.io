@@ -1,7 +1,7 @@
 // Heute hab ich Bock auf!: Tripadvisor-Bewertungen für die statische App.
 // Der Schlüssel liegt nur hier als Secret TRIPADVISOR_API_KEY, nie in der App.
 // Tripadvisor prüft die erlaubte Domain über den Referer, deshalb senden wir TRIPADVISOR_REFERER mit.
-// Kosten-Bremsen: 5.000 Abfragen/Monat gratis. Eine Suche = 1 + bis zu MAX_DETAILS Abfragen,
+// Kosten-Bremsen: Plan „Discover“: 1.000 Einträge gratis, danach 0,015 $ je Eintrag. Eine Suche = 1 + bis zu MAX_DETAILS Abfragen,
 // Ergebnis 7 Tage im Zwischenspeicher (bock_tripadvisor_cache), Tageslimit an Suchen.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 
@@ -13,7 +13,7 @@ const CORS = {
 const API = 'https://api.content.tripadvisor.com/api/v1';
 const CACHE_DAYS = 7;
 const MAX_DETAILS = Number(Deno.env.get('TRIPADVISOR_MAX_DETAILS') ?? 8);
-const DAILY_SEARCHES = Number(Deno.env.get('TRIPADVISOR_DAILY_SEARCHES') ?? 15);
+const DAILY_SEARCHES = Number(Deno.env.get('TRIPADVISOR_DAILY_SEARCHES') ?? 3);
 const REFERER = (Deno.env.get('TRIPADVISOR_REFERER') ?? 'https://freak4scud.github.io') + '/';
 
 const json = (body: unknown, status = 200) =>
