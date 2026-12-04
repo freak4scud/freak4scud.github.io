@@ -13,6 +13,7 @@ import { LocationPicker } from './components/LocationPicker';
 import { gpsLocation, readStoredLocation, storeLocation, type LocMode } from './lib/location';
 import { useMedia } from './lib/useMedia';
 import { isNative } from './lib/platform';
+import { useNutzung } from './lib/nutzung';
 import { Icon, type IconName } from './components/Icon';
 
 const SUGGESTIONS = ['Guinness', 'Glutenfrei', 'Pizza', 'Vegan', 'Kaffee', 'Eis', 'Cocktails', 'Laktosefrei'];
@@ -44,6 +45,7 @@ export default function App() {
   const [tab, setTab] = useState<'suche' | 'favoriten'>('suche');
   const [draftRadius, setDraftRadius] = useState(prefs.radius);
   useEffect(() => setDraftRadius(prefs.radius), [prefs.radius]);
+  useNutzung(showAccount ? '/konto' : selected ? '/ort' : tab === 'favoriten' ? '/favoriten' : `/suche/${view}`);
   const searchInput = useRef<HTMLInputElement>(null);
   // Desktop: Liste links, Karte immer rechts daneben.
   const wide = useMedia('(min-width: 1024px)');
