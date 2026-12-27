@@ -9,6 +9,10 @@ import { PlaceDetail } from './components/PlaceDetail';
 import { MapView } from './components/MapView';
 import { Account } from './components/Account';
 import { RadiusSlider } from './components/RadiusSlider';
+import { RoutePlanner, resolveEnd, EMPTY_END, type RouteEnd } from './components/RoutePlanner';
+import { searchAlongRoute } from './lib/route';
+import { MAX_DETOUR_MIN, formatDuration } from '../shared/route';
+import { formatDistance } from '../shared/geo';
 import { LocationPicker } from './components/LocationPicker';
 import { gpsLocation, readStoredLocation, storeLocation, type LocMode } from './lib/location';
 import { useMedia } from './lib/useMedia';
@@ -19,7 +23,7 @@ import { Icon, type IconName } from './components/Icon';
 const SUGGESTIONS = ['Guinness', 'Glutenfrei', 'Pizza', 'Vegan', 'Kaffee', 'Eis', 'Cocktails', 'Laktosefrei'];
 type Loc = { lat: number; lon: number; label: string };
 const STORED_LOC = readStoredLocation();
-type Sort = 'empfohlen' | 'bewertung' | 'entfernung';
+type Sort = 'empfohlen' | 'bewertung' | 'entfernung' | 'strecke';
 
 export default function App() {
   const { prefs, update, session, recovery, endRecovery, authError } = usePrefs();
@@ -30,6 +34,13 @@ export default function App() {
   const [locMsg, setLocMsg] = useState('');
   const [manualLoc, setManualLoc] = useState('');
   const [res, setRes] = useState<SearchResponse | null>(null);
+  const [mode, setMode] = useState<'umkreis' | 'strecke'>('umkreis');
+  const [from, setFrom] = useState<RouteEnd>(EMPTY_END);
+  const [to, setTo] = useState<RouteEnd>(EMPTY_END);
+  const [maxDetour, setMaxDetour] = useState(MAX_DETOUR_MIN);
+  const [progress, setProgress] = useState('');
+  // Zählt Suchen hoch, damit eine überholte Suche ihr Ergebnis nicht mehr anzeigt.
+  const runNo = useRef(0);
   const [loading, setLoading] = useState(false);
   const [slow, setSlow] = useState(false);
   const [error, setError] = useState('');
@@ -96,10 +107,68 @@ export default function App() {
     else setLocMsg('Ort nicht gefunden.');
   }
 
+  function remember(t: string) {
+    update((p) => ({ recent: [t, ...p.recent.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, 8) }));
+  }
+
+  async function runRoute(t: string, refresh: boolean, ends: { from: RouteEnd; to: RouteEnd; maxDetour: number }) {
+    if (!ends.to.text.trim()) return setError('Bitte ein Ziel eingeben.');
+    if (!ends.from.text.trim() && !loc) return setError('Bitte einen Start eingeben oder den Standort freigeben.');
+    const no = ++runNo.current;
+    const current = () => no === runNo.current;
+    setQ(t);
+    setLoading(true);
+    setSlow(false);
+    setError('');
+    setProgress('Start und Ziel werden gesucht …');
+    try {
+      const a = ends.from.text.trim() ? await resolveEnd(ends.from, prefs.savedPlaces, 'Start') : null;
+      if (!current()) return;
+      if (a) setFrom(a);
+      const b = await resolveEnd(ends.to, prefs.savedPlaces, 'Ziel');
+      if (!current()) return;
+      setTo(b);
+      const r = await searchAlongRoute(t, a?.loc ?? loc!, b.loc!, ends.maxDetour, { refresh, onProgress: (p) => current() && setProgress(p) });
+      if (!current()) return;
+      setRes(r);
+      setCat('alle');
+      remember(t);
+    } catch (e: any) {
+      if (current()) setError(e?.message || 'Die Suche hat nicht geklappt. Versuche es später nochmal.');
+    } finally {
+      if (current()) {
+        setLoading(false);
+        setProgress('');
+      }
+    }
+  }
+
+  /** Neuer Start, neues Ziel oder andere Umweg-Grenze: angezeigte Ergebnisse gleich neu berechnen. */
+  function changeRoute(next: { from?: RouteEnd; to?: RouteEnd; maxDetour?: number }) {
+    const ends = { from, to, maxDetour, ...next };
+    setFrom(ends.from);
+    setTo(ends.to);
+    setMaxDetour(ends.maxDetour);
+    if (res && q.trim()) runRoute(q.trim(), false, ends);
+  }
+
+  function switchMode(m: 'umkreis' | 'strecke') {
+    if (m === mode) return;
+    runNo.current++;
+    setMode(m);
+    setRes(null);
+    setLoading(false);
+    setProgress('');
+    setError('');
+    setSort('empfohlen');
+  }
+
   async function run(term = q, refresh = false) {
     const t = term.trim();
     if (!t) return;
+    if (mode === 'strecke') return runRoute(t, refresh, { from, to, maxDetour });
     if (!loc) return setError('Bitte zuerst Standort freigeben oder einen Ort eingeben.');
+    const no = ++runNo.current;
     setQ(t);
     setLoading(true);
     setSlow(false);
@@ -108,21 +177,22 @@ export default function App() {
     try {
       const r = await searchPlaces(t, loc.lat, loc.lon, prefs.radius, refresh, (later) =>
         // Nachzügler (Google Maps über Apify) nur übernehmen, wenn noch dieselbe Suche angezeigt wird.
-        setRes((cur) => (cur && cur.query === later.query && cur.center.lat === later.center.lat && cur.radiusM === later.radiusM ? later : cur)),
+        setRes((cur) => (cur && !cur.route && cur.query === later.query && cur.center.lat === later.center.lat && cur.radiusM === later.radiusM ? later : cur)),
       );
+      if (no !== runNo.current) return;
       setRes(r);
       setCat('alle');
-      update((p) => ({ recent: [t, ...p.recent.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, 8) }));
+      remember(t);
     } catch (e: any) {
-      setError(e?.message || 'Die Suche hat nicht geklappt. Versuche es später nochmal.');
+      if (no === runNo.current) setError(e?.message || 'Die Suche hat nicht geklappt. Versuche es später nochmal.');
     } finally {
       clearTimeout(slowTimer);
-      setLoading(false);
+      if (no === runNo.current) setLoading(false);
     }
   }
 
   useEffect(() => {
-    if (loc && q && res) run(q);
+    if (mode === 'umkreis' && loc && q && res) run(q);
   }, [loc?.lat, loc?.lon, prefs.radius]);
 
   const favKeys = new Set(prefs.favoritePlaces.map((p) => p.key));
@@ -135,8 +205,11 @@ export default function App() {
     const level = (p: Place) => (p.match.level === 'confirmed' ? 0 : 1);
     const hinted = (p: Place) => (p.match.level === 'likely' && !p.match.reasons[0]?.includes('üblicherweise') ? 0 : 1);
     const rating = (p: Place) => p.combinedRating ?? -1;
-    if (sort === 'bewertung') list.sort((a, b) => rating(b) - rating(a) || b.totalReviews - a.totalReviews || (a.distanceM ?? 0) - (b.distanceM ?? 0));
-    else if (sort === 'entfernung') list.sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0));
+    // Nähe: im Umkreis die Entfernung, auf der Strecke der Umweg.
+    const near = (a: Place, b: Place) => (a.stop && b.stop ? a.stop.detourS - b.stop.detourS : (a.distanceM ?? 0) - (b.distanceM ?? 0));
+    if (sort === 'bewertung') list.sort((a, b) => rating(b) - rating(a) || b.totalReviews - a.totalReviews || near(a, b));
+    else if (sort === 'entfernung') list.sort(near);
+    else if (sort === 'strecke') list.sort((a, b) => (a.stop?.alongM ?? 0) - (b.stop?.alongM ?? 0));
     else
       // Empfohlen: erst gesicherte Treffer, dann nach Bewertung; bei gleicher Bewertung Hinweise, Ernährung, Favoriten, Nähe.
       list.sort(
@@ -147,7 +220,7 @@ export default function App() {
           b.dietHits - a.dietHits ||
           Number(favKeys.has(b.key)) - Number(favKeys.has(a.key)) ||
           b.totalReviews - a.totalReviews ||
-          (a.distanceM ?? 0) - (b.distanceM ?? 0),
+          near(a, b),
       );
     return list;
   }, [res, onlyConfirmed, onlyOpen, sort, prefs.diets, prefs.favoritePlaces]);
@@ -163,6 +236,9 @@ export default function App() {
 
   /** Clears the search term, results and all filters, and puts the cursor back in the search field. */
   function resetSearch() {
+    runNo.current++;
+    setLoading(false);
+    setProgress('');
     setQ('');
     setRes(null);
     setError('');
@@ -216,9 +292,30 @@ export default function App() {
         <button className="btn primary" disabled={loading}>{loading ? '…' : 'Los'}</button>
       </form>
 
-      <RadiusSlider value={draftRadius} onChange={setDraftRadius} onCommit={(r) => r !== prefs.radius && update({ radius: r })} />
+      <div className="seg mode" role="group" aria-label="Wo suchen?">
+        <button type="button" className={mode === 'umkreis' ? 'on' : ''} aria-pressed={mode === 'umkreis'} onClick={() => switchMode('umkreis')}>In der Nähe</button>
+        <button type="button" className={mode === 'strecke' ? 'on' : ''} aria-pressed={mode === 'strecke'} onClick={() => switchMode('strecke')}>Entlang der Strecke</button>
+      </div>
 
-      {locMsg && (
+      {mode === 'umkreis' ? (
+        <RadiusSlider value={draftRadius} onChange={setDraftRadius} onCommit={(r) => r !== prefs.radius && update({ radius: r })} />
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) run(); else searchInput.current?.focus(); }}>
+          <RoutePlanner
+            from={from}
+            to={to}
+            here={loc}
+            maxDetour={maxDetour}
+            savedPlaces={prefs.savedPlaces}
+            onChange={(a, b) => { setFrom(a); setTo(b); }}
+            onPick={(a, b) => changeRoute({ from: a, to: b })}
+            onMaxDetour={(m) => changeRoute({ maxDetour: m })}
+          />
+          <button className="sr-submit" tabIndex={-1} aria-hidden="true">Suchen</button>
+        </form>
+      )}
+
+      {locMsg && mode === 'umkreis' && (
         <form className="locbox" onSubmit={setPlaceByText}>
           <p className="muted small">{locMsg}</p>
           <div className="row">
@@ -252,7 +349,7 @@ export default function App() {
       {tab === 'suche' && !res && !loading && (
         <section className="welcome">
           <img className="hero" src="/icon.svg" alt="" width="112" height="112" />
-          <div className="claim">Was in deiner Nähe gut ist – bewertet & geöffnet</div>
+          <div className="claim">{mode === 'strecke' ? 'Start und Ziel eingeben, dann wählen, worauf du Bock hast' : 'Was in deiner Nähe gut ist – bewertet & geöffnet'}</div>
           <div className="chips">
             {SUGGESTIONS.map((s) => <button key={s} className="chip toggle" onClick={() => run(s)}>{s}</button>)}
           </div>
@@ -275,10 +372,10 @@ export default function App() {
       {error && (
         <div className="error notice-box" role="alert">
           <p>{error}</p>
-          {q && loc && <button className="btn small" onClick={() => run(q)}><Icon name="refresh" size={15} /> Neu versuchen</button>}
+          {q && (loc || mode === 'strecke') && <button className="btn small" onClick={() => run(q)}><Icon name="refresh" size={15} /> Neu versuchen</button>}
         </div>
       )}
-      {loading && <div className="loading"><div className="spinner" /> Suche nach „{q}“ … <span className="muted small">{slow ? 'Die Quellen antworten gerade langsam, einen Moment noch.' : ''}</span></div>}
+      {loading && <div className="loading"><div className="spinner" /> Suche nach „{q}“ … <span className="muted small">{progress ? progress : slow ? 'Die Quellen antworten gerade langsam, einen Moment noch.' : ''}</span></div>}
 
       {tab === 'suche' && res && !loading && (
         <>
@@ -292,7 +389,17 @@ export default function App() {
             <button className="btn small reset" onClick={resetSearch}><Icon name="reset" size={16} /> Suche zurücksetzen</button>
           </div>
 
-          {CAN_ADD_GOOGLE && !hasGoogle(res) && (
+          {res.route && (
+            <div className="route-sum">
+              <b>{res.route.from.label} → {res.route.to.label}</b>
+              <p className="muted">
+                Schnellste Route: {formatDistance(res.route.distanceM)}, {formatDuration(res.route.durationS)} ohne Verkehr. Gesucht bis {formatDistance(res.route.corridorM)} neben der Strecke, höchstens {res.route.maxDetourMin} Min. Umweg.
+                {res.route.selection && ' Es gibt sehr viele Treffer, du siehst eine Auswahl über die ganze Strecke.'}
+              </p>
+            </div>
+          )}
+
+          {CAN_ADD_GOOGLE && !res.route && !hasGoogle(res) && (
             <div className="google-cta">
               <button className="btn small" disabled={gBusy} onClick={async () => {
                 setGBusy(true);
@@ -331,7 +438,8 @@ export default function App() {
             <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sortierung">
               <option value="empfohlen">Gesichert zuerst, dann Bewertung</option>
               <option value="bewertung">Beste Bewertung</option>
-              <option value="entfernung">Nächste zuerst</option>
+              <option value="entfernung">{res.route ? 'Kleinster Umweg zuerst' : 'Nächste zuerst'}</option>
+              {res.route && <option value="strecke">Reihenfolge der Strecke</option>}
             </select>
             <label><input type="checkbox" checked={onlyConfirmed} onChange={(e) => setOnlyConfirmed(e.target.checked)} /> nur gesicherte</label>
             <label><input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> jetzt offen</label>
@@ -346,6 +454,7 @@ export default function App() {
               places={shown}
               center={res.center}
               radiusM={res.radiusM}
+              route={res.route}
               onOpen={setSelected}
               onSearchArea={(a) => {
                 setLoc({ lat: a.lat, lon: a.lon, label: 'Kartenausschnitt' });
@@ -366,12 +475,13 @@ export default function App() {
             shown.map((p) => <PlaceCard key={p.key} place={p} favorite={favKeys.has(p.key)} highlight={prefs.diets} onOpen={() => setSelected(p)} />)
           )}
 
-          {!filtered.length && !res.notice && <p className="muted center">Nichts gefunden. Vergrößere den Umkreis oder versuch es mit einem anderen Begriff.</p>}
+          {!filtered.length && !res.notice && <p className="muted center">{res.route ? 'Auf dieser Strecke nichts gefunden. Erlaube mehr Umweg oder versuch es mit einem anderen Begriff.' : 'Nichts gefunden. Vergrößere den Umkreis oder versuch es mit einem anderen Begriff.'}</p>}
 
           <footer className="sources-foot">
             {res.sources.map((s) => (
               <span key={s.id} title={s.error ?? s.skipped ?? ''}><span className={`dot ${s.ok ? 'on' : ''}`} /> {({ osm: 'OpenStreetMap', google: 'Google', apify: 'Google Maps', yelp: 'Yelp', community: 'Community', foursquare: 'Foursquare', tripadvisor: 'Tripadvisor' } as Record<string, string>)[s.id]} {s.ok ? s.count : s.skipped === 'lädt noch …' ? '…' : ''}</span>
             ))}
+            {res.route && <span>Route: <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noreferrer">OSRM/FOSSGIS</a></span>}
             <span>Stand: {new Date(res.fetchedAt).toLocaleDateString('de-DE')}</span>
             <button className="link" onClick={() => run(res.query, true)}><Icon name="refresh" size={13} /> Neu laden</button>
           </footer>
@@ -386,6 +496,7 @@ export default function App() {
               places={tab === 'suche' && res ? shown : []}
               center={res?.center ?? { lat: loc!.lat, lon: loc!.lon }}
               radiusM={res?.radiusM ?? prefs.radius}
+              route={tab === 'suche' ? res?.route : undefined}
               onOpen={setSelected}
               onSearchArea={(a) => {
                 setLoc({ lat: a.lat, lon: a.lon, label: 'Kartenausschnitt' });
@@ -423,6 +534,7 @@ export default function App() {
         <PlaceDetail
           place={selected}
           topic={res?.intent.label ?? q}
+          route={res?.route}
           session={session}
           displayName={prefs.displayName}
           favorite={favKeys.has(selected.key)}

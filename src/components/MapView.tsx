@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { Place } from '../../shared/types';
+import type { Place, RouteInfo } from '../../shared/types';
 import { CATEGORIES } from '../../shared/categories';
 import { MAX_RADIUS, MIN_RADIUS, formatRadius, snapRadius } from '../../shared/radius';
 import { iconSvg, type IconName } from './Icon';
@@ -12,6 +12,8 @@ interface Props {
   places: Place[];
   center: { lat: number; lon: number };
   radiusM: number;
+  /** Suche entlang der Strecke: zeigt die Route statt des Suchkreises. */
+  route?: RouteInfo;
   onOpen: (p: Place) => void;
   /** Called when the person wants to search the visible map area. */
   onSearchArea: (a: { lat: number; lon: number; radiusM: number }) => void;
@@ -19,7 +21,7 @@ interface Props {
 
 /** Kostenlose OpenStreetMap-Karte; Google-Karte nur mit VITE_GOOGLE_MAP=1 (jede Ansicht kostet bei Google). */
 export function MapView(props: Props) {
-  return GOOGLE_MAP ? <GoogleMapView {...props} /> : <LeafletMapView {...props} />;
+  return GOOGLE_MAP && !props.route ? <GoogleMapView {...props} /> : <LeafletMapView {...props} />;
 }
 
 const pinIcon = (p: Place) => (CATEGORIES.find((c) => c.id === p.category)?.icon ?? 'pin') as IconName;
@@ -121,7 +123,7 @@ function GoogleMapView({ places, center, radiusM, onOpen, onSearchArea }: Props)
   );
 }
 
-function LeafletMapView({ places, center, radiusM, onOpen, onSearchArea }: Props) {
+function LeafletMapView({ places, center, radiusM, route, onOpen, onSearchArea }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -161,8 +163,19 @@ function LeafletMapView({ places, center, radiusM, onOpen, onSearchArea }: Props
     if (!m || !g) return;
     g.clearLayers();
     setArea(null);
-    const circle = L.circle([center.lat, center.lon], { radius: radiusM, color: '#e7a77c', weight: 2, fillColor: '#f6c9a3', fillOpacity: 0.08, interactive: false }).addTo(g);
-    L.circleMarker([center.lat, center.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#2b7cff', fillOpacity: 1 }).addTo(g).bindTooltip('Suchmittelpunkt');
+    let bounds: L.LatLngBounds;
+    if (route) {
+      L.polyline(route.line, { color: '#fff', weight: 8, opacity: 0.8, interactive: false }).addTo(g);
+      bounds = L.polyline(route.line, { color: '#2b7cff', weight: 4.5, interactive: false }).addTo(g).getBounds();
+      for (const [end, name, fill] of [[route.from, 'Start', '#2b7cff'], [route.to, 'Ziel', '#24363a']] as const) {
+        L.circleMarker([end.lat, end.lon], { radius: 8, color: '#fff', weight: 3, fillColor: fill, fillOpacity: 1 }).addTo(g).bindTooltip(`${name}: ${end.label}`);
+        bounds.extend([end.lat, end.lon]);
+      }
+      for (const p of places) bounds.extend([p.lat, p.lon]);
+    } else {
+      bounds = L.circle([center.lat, center.lon], { radius: radiusM, color: '#e7a77c', weight: 2, fillColor: '#f6c9a3', fillOpacity: 0.08, interactive: false }).addTo(g).getBounds();
+      L.circleMarker([center.lat, center.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#2b7cff', fillOpacity: 1 }).addTo(g).bindTooltip('Suchmittelpunkt');
+    }
     for (const p of places) {
       const icon = pinIcon(p);
       const mk = L.marker([p.lat, p.lon], {
@@ -174,13 +187,13 @@ function LeafletMapView({ places, center, radiusM, onOpen, onSearchArea }: Props
     }
     programmatic.current = true;
     m.invalidateSize();
-    m.fitBounds(circle.getBounds(), { padding: [12, 12] });
-  }, [places, center.lat, center.lon, radiusM]);
+    m.fitBounds(bounds, { padding: route ? [36, 36] : [12, 12] });
+  }, [places, center.lat, center.lon, radiusM, route]);
 
   return (
     <div className="map-wrap">
       <div ref={el} className="map" />
-      <SearchAreaButton area={area} onSearch={() => { if (area) onSearchArea(area); setArea(null); }} />
+      <SearchAreaButton area={route ? null : area} onSearch={() => { if (area) onSearchArea(area); setArea(null); }} />
     </div>
   );
 }

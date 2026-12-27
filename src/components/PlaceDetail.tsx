@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import type { Place } from '../../shared/types';
+import type { Place, RouteInfo } from '../../shared/types';
 import { formatDistance } from '../../shared/geo';
+import { formatDetour } from '../../shared/route';
 import { Stars, SOURCE_LABEL } from './Stars';
 import { hoursLines, isOpen } from '../lib/hours';
 import { addExperience, deleteExperience, loadExperiences, photoUrl, supabase, type Experience } from '../lib/supabase';
@@ -10,6 +11,8 @@ import { Icon } from './Icon';
 interface Props {
   place: Place;
   topic: string;
+  /** Bei der Suche entlang der Strecke: Navigation mit dem Ort als Zwischenstopp. */
+  route?: RouteInfo;
   session: Session | null;
   displayName: string;
   favorite: boolean;
@@ -18,14 +21,17 @@ interface Props {
   onLogin: () => void;
 }
 
-export function PlaceDetail({ place, topic, session, displayName, favorite, onToggleFavorite, onClose, onLogin }: Props) {
+export function PlaceDetail({ place, topic, route, session, displayName, favorite, onToggleFavorite, onClose, onLogin }: Props) {
   const [exps, setExps] = useState<Experience[]>([]);
   const [form, setForm] = useState({ rating: 5, text: '', photo: undefined as File | undefined });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const open = isOpen(place);
   const lines = hoursLines(place);
-  const nav = `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lon}`;
+  const stop = place.stop && route ? place.stop : null;
+  const nav = stop
+    ? `https://www.google.com/maps/dir/?api=1&origin=${route!.from.lat},${route!.from.lon}&waypoints=${place.lat},${place.lon}&destination=${route!.to.lat},${route!.to.lon}&travelmode=driving`
+    : `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lon}`;
 
   const reload = () => loadExperiences(place.key).then(setExps).catch(() => {});
   useEffect(() => {
@@ -60,7 +66,7 @@ export function PlaceDetail({ place, topic, session, displayName, favorite, onTo
           <div>
             <h2>{place.name}</h2>
             <div className="muted">
-              {place.kind ?? 'Ort'} · {formatDistance(place.distanceM)} entfernt
+              {place.kind ?? 'Ort'} · {stop ? `${formatDetour(stop)} · nach ${formatDistance(stop.alongM)} auf deiner Strecke` : `${formatDistance(place.distanceM)} entfernt`}
               {open != null && <span className={open ? 'open' : 'closed'}> · {open ? 'jetzt geöffnet' : 'jetzt geschlossen'}</span>}
             </div>
           </div>
@@ -82,7 +88,7 @@ export function PlaceDetail({ place, topic, session, displayName, favorite, onTo
         )}
 
         <div className="actions">
-          <a className="btn primary" href={nav} target="_blank" rel="noreferrer"><Icon name="route" size={16} /> Route</a>
+          <a className="btn primary" href={nav} target="_blank" rel="noreferrer"><Icon name="route" size={16} /> {stop ? 'Route mit Zwischenstopp' : 'Route'}</a>
           {place.phone && <a className="btn" href={`tel:${place.phone.replace(/\s/g, '')}`}><Icon name="phone" size={16} /> Anrufen</a>}
           {place.website && <a className="btn" href={place.website} target="_blank" rel="noreferrer"><Icon name="globe" size={16} /> Website</a>}
         </div>

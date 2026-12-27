@@ -1,5 +1,6 @@
 import type { Place } from '../../shared/types';
 import { formatDistance } from '../../shared/geo';
+import { formatDetour } from '../../shared/route';
 import { Stars, SOURCE_LABEL } from './Stars';
 import { isOpen } from '../lib/hours';
 import { Icon } from './Icon';
@@ -18,7 +19,7 @@ export function PlaceCard({ place, onOpen, favorite, highlight }: { place: Place
           {favorite && <span title="Favorit" className="fav"><Icon name="heart" size={16} filled /></span>}
         </div>
         <div className="muted small">
-          {place.kind ?? 'Ort'} · {formatDistance(place.distanceM)}
+          {place.kind ?? 'Ort'} · {place.stop ? <><span className="detour">{formatDetour(place.stop)}</span> · nach {formatDistance(place.stop.alongM)}</> : formatDistance(place.distanceM)}
           {open != null && <span className={open ? 'open' : 'closed'}> · {open ? 'geöffnet' : 'geschlossen'}</span>}
         </div>
         <div className="rating-row">
