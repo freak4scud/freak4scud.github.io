@@ -350,3 +350,21 @@ h1 { color: var(--on-bg); font-weight: 800; letter-spacing: .2px; }
 .google-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .google-cta .btn.small { padding: 7px 12px; font-size: 14px; border-radius: 10px; cursor: pointer; }
 .google-cta .btn.small:disabled { opacity: .7; cursor: progress; }
+
+/* ---------- Routenplaner: Suche entlang der Strecke ---------- */
+.mode { display: flex; margin: 4px 0 8px; }
+.mode button { flex: 1; padding: 8px 4px; font-size: 15px; white-space: nowrap; }
+.route-plan { display: grid; gap: 8px; margin: 0 0 10px; }
+.route-ends { display: flex; gap: 8px; align-items: center; }
+.route-fields { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.route-field { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 6px 4px; align-items: center; }
+.route-field label { font-size: 14px; color: var(--muted-on-bg); }
+.route-field input, .route-field select { width: 100%; min-width: 0; background: var(--surface); color: var(--text); border: 1.5px solid transparent; border-radius: 10px; padding: 11px 12px; }
+.route-field input::placeholder { color: #75695e; }
+.route-field select { grid-column: 2; padding: 7px 10px; font-size: 14px; }
+.route-detour { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted-on-bg); }
+.route-detour select { flex: none; padding: 7px 10px; border-radius: 10px; background: var(--surface); color: var(--text); border-color: transparent; }
+.route-sum { background: var(--bg-2); border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
+.route-sum p { margin: 2px 0 0; }
+.detour { font-weight: 600; color: var(--text); }
+.sr-submit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; }

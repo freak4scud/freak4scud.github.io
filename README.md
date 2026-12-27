@@ -12,6 +12,14 @@ Entfernung, Öffnungszeiten, Fotos und eigenen Erfahrungen. Ohne Login nutzbar, 
 - `supabase/migrations/001_init.sql` – Tabellen für Vorlieben und Erfahrungen + Foto-Bucket (Präfix `bock_`, liegt im Supabase-Projekt „Essensapp“)
 - Such-Cache: Netlify Blobs (kein geheimer Schlüssel nötig)
 
+## Suche entlang der Strecke
+Start und Ziel eingeben, die App zeigt Orte mit höchstens 30 Minuten Umweg (`shared/route.ts`, `src/lib/route.ts`).
+- Umweg = Fahrzeit Start → Ort → Ziel minus schnellste Route Start → Ziel, ohne Verkehrslage
+- Route und Fahrzeiten: kostenlose OSRM-Server (routing.openstreetmap.de, Ersatz router.project-osrm.org), je Suche 3 Anfragen.
+  Die Server sind für sparsame Nutzung gedacht; bei vielen Nutzern einen eigenen OSRM-Server oder einen bezahlten Dienst eintragen (`ROUTERS`)
+- Orte: OpenStreetMap in einem Streifen um die Strecke, höchstens 4 Abfragen über `bock-osm`. Bei 30 Minuten 15 km je Seite, ab etwa 160 km Strecke schmaler
+- Genau berechnet werden bis zu 90 Orte, gleichmäßig über die Strecke verteilt. Ergebnis 1 Tag, Route 7 Tage auf dem Gerät
+
 ## Datenquellen
 | Quelle | Schlüssel | Liefert |
 |---|---|---|

@@ -44,6 +44,28 @@ export interface Place {
   features: string[]; // e.g. "glutenfrei", "vegan"
   sourceIds: Partial<Record<SourceId, string>>;
   score?: number;
+  /** Nur bei der Suche entlang einer Strecke: zusätzliche Fahrzeit und Lage ab Start. */
+  stop?: { detourS: number; alongM: number; estimated: boolean };
+}
+
+export interface RoutePoint {
+  lat: number;
+  lon: number;
+  label: string;
+}
+
+export interface RouteInfo {
+  from: RoutePoint;
+  to: RoutePoint;
+  /** [lat, lon] */
+  line: [number, number][];
+  distanceM: number;
+  durationS: number;
+  maxDetourMin: number;
+  /** So weit links und rechts der Strecke wurde gesucht. */
+  corridorM: number;
+  /** Es gab mehr Treffer, als berechnet wurden: gezeigt wird eine über die Strecke verteilte Auswahl. */
+  selection: boolean;
 }
 
 export interface SourceStatus {
@@ -65,4 +87,6 @@ export interface SearchResponse {
   places: Place[];
   /** Hinweis für die Nutzer, z. B. wenn eine Datenquelle gerade gestört ist. */
   notice?: string;
+  /** Gesetzt, wenn entlang einer Strecke statt im Umkreis gesucht wurde. */
+  route?: RouteInfo;
 }

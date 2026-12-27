@@ -107,7 +107,11 @@ const googleKey = (q: string, lat: number, lon: number, radius: number) => `${q.
  * Overpass direkt.
  */
 async function osmCached(intent: ReturnType<typeof resolveIntent>, lat: number, lon: number, radius: number): Promise<OsmElement[]> {
-  const query = buildOverpassQuery(intent, Number(lat.toFixed(3)), Number(lon.toFixed(3)), radius, 25);
+  return queryOsmCached(buildOverpassQuery(intent, Number(lat.toFixed(3)), Number(lon.toFixed(3)), radius, 25));
+}
+
+/** Eine Overpass-Abfrage der App über den geteilten Zwischenspeicher, notfalls direkt. */
+export async function queryOsmCached(query: string): Promise<OsmElement[]> {
   if (SUPA_URL && SUPA_ANON) {
     try {
       const r = await fetch(`${SUPA_URL}/functions/v1/bock-osm`, {
