@@ -122,16 +122,26 @@ export function mapWeather(found: { lat: number; lon: number; alongM: number; al
   return [...out.values()];
 }
 
+/** Rechtecke [Süd, Nord, West, Ost], die sicher ganz in Deutschland liegen. */
+const INLAND = [
+  [50.2, 51.8, 6.9, 11.9],
+  [49.1, 53.5, 8.3, 11.9],
+];
+const isInland = (line: LatLon[]) => line.every(([la, lo]) => INLAND.some(([s, n, w, e]) => la >= s && la <= n && lo >= w && lo <= e));
+
 /**
  * Feste Blitzer aus OpenStreetMap, nur in Deutschland: in der Schweiz ist es verboten, Blitzer-Standorte
- * weiterzugeben. Bleibt unter der Längengrenze von bock-osm.
+ * weiterzugeben. Die Landesprüfung ist für Overpass teuer: sie läuft deshalb erst über die wenigen gefundenen
+ * Blitzer und entfällt, wenn die Strecke sicher im Inland bleibt. Bleibt unter der Längengrenze von bock-osm.
  */
 export function buildCameraQuery(line: LatLon[]): string {
   let tol = 50;
   let pts = line;
   while (pts.length > 250) pts = simplifyLine(line, (tol *= 1.6));
   const coords = pts.map(([la, lo]) => `${la.toFixed(4)},${lo.toFixed(4)}`).join(',');
-  return `[out:json][timeout:25];\narea["ISO3166-1"="DE"]["admin_level"="2"]->.de;\nnode(around:${Math.round(tol + 100)},${coords})["highway"="speed_camera"](area.de);\nout 500;`;
+  const find = `[out:json][timeout:25];\nnode(around:${Math.round(tol + 100)},${coords})["highway"="speed_camera"]`;
+  if (isInland(line)) return `${find};\nout 500;`;
+  return `${find}->.c;\narea["ISO3166-1"="DE"]["admin_level"="2"]->.de;\nnode.c(area.de);\nout 500;`;
 }
 
 /** Städte und Regionen, die ihre Messstellen als offene Daten anbieten. Neue Quelle = neuer Eintrag. */
