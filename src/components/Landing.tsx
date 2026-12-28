@@ -56,13 +56,18 @@ export function Landing() {
     setShowLoc(false);
   };
   const [apk, setApk] = useState(false);
+  const [apkDate, setApkDate] = useState('');
   const [installEvt, setInstallEvt] = useState<any>(null);
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
 
   useEffect(() => {
     document.title = 'Heute hab ich Bock auf! – Finde in deiner Nähe, worauf du Lust hast';
     fetch(APK_URL, { method: 'HEAD' })
-      .then((r) => setApk(r.ok && !(r.headers.get('content-type') ?? '').includes('text/html')))
+      .then((r) => {
+        setApk(r.ok && !(r.headers.get('content-type') ?? '').includes('text/html'));
+        const lm = r.headers.get('last-modified');
+        if (lm) setApkDate(new Date(lm).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }));
+      })
       .catch(() => {});
     const on = (e: Event) => {
       e.preventDefault();
@@ -187,6 +192,7 @@ export function Landing() {
                       <li><b>„Installieren“</b> tippen. Die App erscheint auf dem Startbildschirm.</li>
                     </ol>
                     <a className="btn primary" href={APK_URL} download>App herunterladen</a>
+                    <p className="muted small apk-note">{apkDate ? `Stand: ${apkDate}. ` : ''}Schon installiert? Einfach neu herunterladen und installieren – deine Daten bleiben erhalten.</p>
                   </>
                 ) : (
                   <p>Die Android-App wird gerade gebaut und erscheint hier in wenigen Minuten zum Herunterladen.</p>
