@@ -369,3 +369,25 @@ h1 { color: var(--on-bg); font-weight: 800; letter-spacing: .2px; }
 .detour { font-weight: 600; color: var(--text); }
 .sr-submit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; }
 .apk-note { margin: 8px 0 0; color: #6b7a7a; }
+
+/* ---------- Verkehr, Warnungen, Blitzer zur Strecke ---------- */
+.alerts { background: var(--bg-2); border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
+.alerts-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.alerts h3 { margin: 0; }
+.alerts p { margin: 4px 0; }
+.alerts ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 10px; }
+.alerts li { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; align-items: start; }
+.alerts li p { color: var(--muted-on-bg); overflow-wrap: anywhere; }
+.alerts summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.alert-kind { text-align: center; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 4px; background: #f7e6c8; color: #6b4610; }
+.alert-sperrung, .alert-stau { background: #fbe4e1; color: #7a221a; }
+.alert-wetter { background: #dbe6f5; color: #1d4f9c; }
+.alert-blitzer { background: var(--surface); color: var(--text); }
+.cams { border-top: 1px solid rgba(246,234,223,.2); margin-top: 8px; padding-top: 8px; }
+.cams .btn.small { padding: 7px 12px; font-size: 14px; }
+.cams-law { background: #fdf3dc; color: #6b4610; border-radius: 8px; padding: 8px 10px; }
+.sign { display: grid; place-items: center; border-radius: 6px; border: 2px solid #fff; background: #d98a1f; color: #1d2b2e; font-weight: 800; font-size: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.sign-sperrung, .sign-stau { background: #b3261e; color: #fff; }
+.sign-wetter { background: #1d4f9c; color: #fff; }
+.sign-blitzer { background: #24363a; color: #fff; }
+.sign-tip { white-space: normal; width: max-content; max-width: 220px; }

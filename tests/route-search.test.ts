@@ -9,7 +9,7 @@ function stub(osm: (nr: number) => Response) {
   let osmCalls = 0;
   const queries = new Set<string>();
   vi.stubGlobal('fetch', async (u: string, o?: RequestInit) => {
-    if (u.includes('/route/')) return json({ code: 'Ok', routes: [{ distance: 222_000, duration: 7200, geometry: { coordinates: [[7, 50], [7, 51], [7, 52]] } }] });
+    if (u.includes('/route/')) return json({ code: 'Ok', routes: [{ distance: 222_000, duration: 7200, legs: [{ steps: [{ ref: 'A 3', distance: 9000 }] }], geometry: { coordinates: [[7, 50], [7, 51], [7, 52]] } }] });
     if (u.includes('/table/')) {
       const n = u.split('/driving/')[1].split('?')[0].split(';').length;
       return json({ code: 'Ok', durations: u.includes('sources=0') ? [Array(n).fill(7200)] : Array(n).fill([300]) });
@@ -32,6 +32,7 @@ describe('searchAlongRoute', () => {
     const queries = stub(pub);
     const r = await searchAlongRoute('Guinness', FROM, TO, 30);
     expect(queries.size).toBe(4);
+    expect(r.route!.roads).toEqual(['A3']);
     expect(r.notice).toBeUndefined();
     expect(r.places.length).toBeGreaterThan(1);
     expect(r.places.every((p) => p.stop!.detourS === 300)).toBe(true);

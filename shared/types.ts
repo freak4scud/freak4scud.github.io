@@ -66,6 +66,30 @@ export interface RouteInfo {
   corridorM: number;
   /** Es gab mehr Treffer, als berechnet wurden: gezeigt wird eine über die Strecke verteilte Auswahl. */
   selection: boolean;
+  /** Autobahnen der Strecke („A3“), für die Verkehrsmeldungen geholt werden. */
+  roads: string[];
+}
+
+/** Meldung zur Strecke: Verkehr (Autobahn GmbH) oder Unwetter (Deutscher Wetterdienst). */
+export interface RouteAlert {
+  id: string;
+  kind: 'sperrung' | 'stau' | 'warnung' | 'wetter' | 'baustelle';
+  title: string;
+  text: string;
+  delayMin?: number;
+  alongM: number;
+  lat: number;
+  lon: number;
+}
+
+export interface SpeedCamera {
+  lat: number;
+  lon: number;
+  /** Messstelle, an der nur zeitweise kontrolliert wird. */
+  mobile: boolean;
+  text: string;
+  source: string;
+  alongM: number;
 }
 
 export interface SourceStatus {

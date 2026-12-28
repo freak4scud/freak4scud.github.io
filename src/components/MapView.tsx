@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { Place, RouteInfo } from '../../shared/types';
+import type { Place, RouteAlert, RouteInfo, SpeedCamera } from '../../shared/types';
 import { CATEGORIES } from '../../shared/categories';
 import { MAX_RADIUS, MIN_RADIUS, formatRadius, snapRadius } from '../../shared/radius';
 import { iconSvg, type IconName } from './Icon';
 import { GOOGLE_MAP, loadGoogleMaps } from '../lib/google';
 import { distanceM } from '../../shared/geo';
+import { ALERT_LABEL } from './RouteAlerts';
 
 interface Props {
   places: Place[];
@@ -14,6 +15,8 @@ interface Props {
   radiusM: number;
   /** Suche entlang der Strecke: zeigt die Route statt des Suchkreises. */
   route?: RouteInfo;
+  alerts?: RouteAlert[];
+  cameras?: SpeedCamera[];
   onOpen: (p: Place) => void;
   /** Called when the person wants to search the visible map area. */
   onSearchArea: (a: { lat: number; lon: number; radiusM: number }) => void;
@@ -123,7 +126,14 @@ function GoogleMapView({ places, center, radiusM, onOpen, onSearchArea }: Props)
   );
 }
 
-function LeafletMapView({ places, center, radiusM, route, onOpen, onSearchArea }: Props) {
+/** Leaflet liest Tooltip-Texte als HTML; Texte aus fremden Quellen deshalb als reinen Text einsetzen. */
+function plain(text: string) {
+  const el = document.createElement('span');
+  el.textContent = text;
+  return el;
+}
+
+function LeafletMapView({ places, center, radiusM, route, alerts, cameras, onOpen, onSearchArea }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -168,7 +178,7 @@ function LeafletMapView({ places, center, radiusM, route, onOpen, onSearchArea }
       L.polyline(route.line, { color: '#fff', weight: 8, opacity: 0.8, interactive: false }).addTo(g);
       bounds = L.polyline(route.line, { color: '#2b7cff', weight: 4.5, interactive: false }).addTo(g).getBounds();
       for (const [end, name, fill] of [[route.from, 'Start', '#2b7cff'], [route.to, 'Ziel', '#24363a']] as const) {
-        L.circleMarker([end.lat, end.lon], { radius: 8, color: '#fff', weight: 3, fillColor: fill, fillOpacity: 1 }).addTo(g).bindTooltip(`${name}: ${end.label}`);
+        L.circleMarker([end.lat, end.lon], { radius: 8, color: '#fff', weight: 3, fillColor: fill, fillOpacity: 1 }).addTo(g).bindTooltip(plain(`${name}: ${end.label}`));
         bounds.extend([end.lat, end.lon]);
       }
       for (const p of places) bounds.extend([p.lat, p.lon]);
@@ -189,6 +199,20 @@ function LeafletMapView({ places, center, radiusM, route, onOpen, onSearchArea }
     m.invalidateSize();
     m.fitBounds(bounds, { padding: route ? [36, 36] : [12, 12] });
   }, [places, center.lat, center.lon, radiusM, route]);
+
+  // Eigene Ebene, damit nachgeladene Meldungen den Kartenausschnitt nicht verschieben.
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const g = L.layerGroup().addTo(m);
+    const sign = (lat: number, lon: number, cls: string, char: string, text: string) =>
+      L.marker([lat, lon], { icon: L.divIcon({ className: `sign ${cls}`, html: char, iconSize: [24, 24] }), alt: text }).bindTooltip(plain(text), { className: 'sign-tip' }).addTo(g);
+    for (const a of alerts ?? []) sign(a.lat, a.lon, `sign-${a.kind}`, '!', `${ALERT_LABEL[a.kind]}: ${a.title}`);
+    for (const c of cameras ?? []) sign(c.lat, c.lon, 'sign-blitzer', 'B', `Blitzer (${c.mobile ? 'zeitweise' : 'fest'})${c.text ? `: ${c.text}` : ''}`);
+    return () => {
+      g.remove();
+    };
+  }, [alerts, cameras]);
 
   return (
     <div className="map-wrap">
