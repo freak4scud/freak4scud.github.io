@@ -164,7 +164,7 @@ export function Landing() {
                 <li><b>Standort wählen:</b> per GPS freigeben, eine Adresse eingeben, auf der Karte tippen oder einen gespeicherten Ort wie „Zuhause“ nehmen. <button className="link inline" onClick={() => setShowLoc(true)}>Standort wählen</button></li>
                 <li><b>Eintippen, worauf du Bock hast</b> – Produkt, Gericht oder Ernährung.</li>
                 <li><b>Aussuchen:</b> nach Kategorie, Bewertung oder Entfernung sortiert, mit Karte und Route.</li>
-                <li><b>Unterwegs?</b> „Entlang der Strecke“ wählen, Start und Ziel eingeben: du siehst alles, was höchstens 30 Minuten Umweg kostet.</li>
+                <li><b>Unterwegs?</b> „Entlang der Strecke“ wählen, Start und Ziel eingeben: du siehst alles, was höchstens 30 Minuten Umweg kostet, dazu Staus, Sperrungen und Unwetter auf der Strecke.</li>
               </ol>
               <p className="legend">
                 <span className="chip confirmed">Gesichert</span> dort wirklich eingetragen &nbsp;

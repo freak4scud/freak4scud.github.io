@@ -8,6 +8,7 @@ import {
 } from '../../shared/route';
 import { OSM_DOWN, queryOsmCached } from './api';
 import { cacheGet, cachePut } from './cache';
+import { motorways, type OsrmStep } from '../../shared/alerts';
 import { offChainCounts } from './openfoodfacts';
 
 /**
@@ -46,21 +47,21 @@ async function osrm<T>(path: string): Promise<T> {
 
 const coord = (p: { lat: number; lon: number }) => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`;
 
-type Drive = { line: LatLon[]; distanceM: number; durationS: number };
+type Drive = { line: LatLon[]; distanceM: number; durationS: number; roads: string[] };
 
 async function fetchRoute(from: RoutePoint, to: RoutePoint): Promise<Drive> {
-  const key = `route|${coord(from)};${coord(to)}`;
+  const key = `route2|${coord(from)};${coord(to)}`;
   const hit = cacheGet<Drive>(key, 7 * DAY_MS);
   if (hit) return hit;
-  const j = await osrm<{ routes: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[] }>(
-    `/route/v1/driving/${coord(from)};${coord(to)}?overview=full&geometries=geojson`,
+  const j = await osrm<{ routes: { distance: number; duration: number; geometry: { coordinates: [number, number][] }; legs: { steps: OsrmStep[] }[] }[] }>(
+    `/route/v1/driving/${coord(from)};${coord(to)}?overview=full&geometries=geojson&steps=true`,
   ).catch((e) => {
     throw e instanceof NoRoute ? new Error('Zwischen Start und Ziel wurde keine Strecke für das Auto gefunden.') : e;
   });
   const r = j.routes[0];
   // Der volle Verlauf hat bei langen Strecken tausende Punkte, „simplified“ vom Server weicht kilometerweit ab.
   const line = simplifyLine(r.geometry.coordinates.map(([lon, lat]): LatLon => [lat, lon]), 50);
-  const drive: Drive = { line, distanceM: r.distance, durationS: r.duration };
+  const drive: Drive = { line, distanceM: r.distance, durationS: r.duration, roads: motorways(r.legs.flatMap((l) => l.steps)) };
   cachePut(key, drive);
   return drive;
 }
@@ -108,7 +109,7 @@ export async function searchAlongRoute(
   maxDetourMin: number,
   opts: { refresh?: boolean; onProgress?: (text: string) => void } = {},
 ): Promise<SearchResponse> {
-  const key = `along|${q.toLowerCase()}|${coord(from)}|${coord(to)}|${maxDetourMin}`;
+  const key = `along2|${q.toLowerCase()}|${coord(from)}|${coord(to)}|${maxDetourMin}`;
   const hit = opts.refresh ? null : cacheGet<SearchResponse>(key, DAY_MS);
   if (hit) return { ...hit, route: hit.route && { ...hit.route, from, to }, cached: true };
 
@@ -163,7 +164,7 @@ export async function searchAlongRoute(
     places: enrichWithOff(places, await offJob),
     notice: notes.length ? notes.join(' ') : undefined,
     route: {
-      from, to, line: drive.line, distanceM: drive.distanceM, durationS: drive.durationS, maxDetourMin, corridorM: widthM,
+      from, to, line: drive.line, distanceM: drive.distanceM, durationS: drive.durationS, maxDetourMin, corridorM: widthM, roads: drive.roads,
       selection: all.length > picked.length || parts.some((p) => p?.length === PER_QUERY_LIMIT),
     },
   };

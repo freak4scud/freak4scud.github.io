@@ -20,6 +20,12 @@ Start und Ziel eingeben, die App zeigt Orte mit höchstens 30 Minuten Umweg (`sh
 - Orte: OpenStreetMap in einem Streifen um die Strecke, höchstens 4 Abfragen über `bock-osm`. Bei 30 Minuten 15 km je Seite, ab etwa 160 km Strecke schmaler
 - Genau berechnet werden bis zu 90 Orte, gleichmäßig über die Strecke verteilt. Ergebnis 1 Tag, Route 7 Tage auf dem Gerät
 
+Zur Strecke kommen Meldungen dazu (`shared/alerts.ts`, `src/lib/routeAlerts.ts`), alle kostenlos und ohne Schlüssel:
+- Verkehr: Autobahn GmbH (Staus, Gefahren, Sperrungen, Baustellen), nur deutsche Autobahnen, nur die eigene Fahrtrichtung
+- Unwetter: Deutscher Wetterdienst über Bright Sky
+- Blitzer: OpenStreetMap, Stadt Bottrop (dl-zero-de/2.0), TechnologieRegion Karlsruhe (CC BY 4.0). Weitere Städte in `CAMERA_FEEDS` ergänzen.
+  Bewusst nur auf Knopfdruck, mit Hinweis und ohne Warnung während der Fahrt (§ 23 Abs. 1c StVO); nicht für die Schweiz, dort ist die Weitergabe verboten
+
 ## Datenquellen
 | Quelle | Schlüssel | Liefert |
 |---|---|---|

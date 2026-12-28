@@ -13,6 +13,8 @@ import { RoutePlanner, resolveEnd, EMPTY_END, type RouteEnd } from './components
 import { searchAlongRoute } from './lib/route';
 import { MAX_DETOUR_MIN, formatDuration } from '../shared/route';
 import { formatDistance } from '../shared/geo';
+import { RouteAlerts } from './components/RouteAlerts';
+import { useRouteAlerts } from './lib/routeAlerts';
 import { LocationPicker } from './components/LocationPicker';
 import { gpsLocation, readStoredLocation, storeLocation, type LocMode } from './lib/location';
 import { useMedia } from './lib/useMedia';
@@ -194,6 +196,10 @@ export default function App() {
   useEffect(() => {
     if (mode === 'umkreis' && loc && q && res) run(q);
   }, [loc?.lat, loc?.lon, prefs.radius]);
+
+  const onRoute = useRouteAlerts(res?.route);
+  const alertPins = onRoute.result?.alerts;
+  const cameraPins = onRoute.cams && onRoute.cams !== 'laden' ? onRoute.cams.cameras : undefined;
 
   const favKeys = new Set(prefs.favoritePlaces.map((p) => p.key));
 
@@ -399,6 +405,8 @@ export default function App() {
             </div>
           )}
 
+          {res.route && <RouteAlerts {...onRoute} />}
+
           {CAN_ADD_GOOGLE && !res.route && !hasGoogle(res) && (
             <div className="google-cta">
               <button className="btn small" disabled={gBusy} onClick={async () => {
@@ -455,6 +463,8 @@ export default function App() {
               center={res.center}
               radiusM={res.radiusM}
               route={res.route}
+              alerts={alertPins}
+              cameras={cameraPins}
               onOpen={setSelected}
               onSearchArea={(a) => {
                 setLoc({ lat: a.lat, lon: a.lon, label: 'Kartenausschnitt' });
@@ -497,6 +507,8 @@ export default function App() {
               center={res?.center ?? { lat: loc!.lat, lon: loc!.lon }}
               radiusM={res?.radiusM ?? prefs.radius}
               route={tab === 'suche' ? res?.route : undefined}
+              alerts={tab === 'suche' ? alertPins : undefined}
+              cameras={tab === 'suche' ? cameraPins : undefined}
               onOpen={setSelected}
               onSearchArea={(a) => {
                 setLoc({ lat: a.lat, lon: a.lon, label: 'Kartenausschnitt' });
