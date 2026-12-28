@@ -63,7 +63,11 @@ describe('Blitzer', () => {
     const q = buildCameraQuery(wild);
     expect(q.length).toBeLessThan(6000);
     expect(q.startsWith('[out:json]')).toBe(true);
-    expect(q).toContain('(area.de)');
+    expect(q).toContain('node.c(area.de)');
+  });
+  it('spart die Landesprüfung im Inland, nicht in Grenznähe', () => {
+    expect(buildCameraQuery([[50.94, 6.96], [50.73, 7.1]])).not.toContain('area');
+    expect(buildCameraQuery([[48.0, 7.85], [47.37, 8.54]])).toContain('node.c(area.de)');
   });
   it('liest Bottrop (Breite zuerst) und legt Doppelte zusammen', () => {
     const [cam] = readFeed(CAMERA_FEEDS[0], { features: [{ geometry: { coordinates: [50.5, 7.0002] }, properties: { Art: 'Mobil', 'Straße': 'Alter Postweg', 'zulässige_Geschwindigkeit': '70 km/h' } }, { geometry: null }] });
