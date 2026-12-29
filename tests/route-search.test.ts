@@ -12,7 +12,7 @@ function stub(osm: (nr: number) => Response) {
     if (u.includes('/route/')) return json({ code: 'Ok', routes: [{ distance: 222_000, duration: 7200, legs: [{ steps: [{ ref: 'A 3', distance: 9000 }] }], geometry: { coordinates: [[7, 50], [7, 51], [7, 52]] } }] });
     if (u.includes('/table/')) {
       const n = u.split('/driving/')[1].split('?')[0].split(';').length;
-      return json({ code: 'Ok', durations: u.includes('sources=0') ? [Array(n).fill(7200)] : Array(n).fill([300]) });
+      return json({ code: 'Ok', durations: Array.from({ length: n }, (_, i) => Array(n).fill(i === 0 ? 7200 : 300)) });
     }
     if (u.includes('interpreter')) {
       if (!queries.has(String(o?.body))) osmCalls++;
