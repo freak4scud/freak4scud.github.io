@@ -13,7 +13,7 @@ import { offChainCounts } from './openfoodfacts';
 
 /**
  * Kostenlose OSRM-Server auf OpenStreetMap-Basis (FOSSGIS, dann das OSRM-Projekt). Beide sind für sparsame
- * Nutzung gedacht: je Suche eine Route und zwei Fahrzeit-Tabellen, nacheinander und auf dem Gerät gemerkt.
+ * Nutzung gedacht: je Suche eine Route und eine Fahrzeit-Tabelle, nacheinander und auf dem Gerät gemerkt.
  */
 const ROUTERS = ['https://routing.openstreetmap.de/routed-car', 'https://router.project-osrm.org'];
 const DAY_MS = 24 * 3600_000;
@@ -66,16 +66,16 @@ async function fetchRoute(from: RoutePoint, to: RoutePoint): Promise<Drive> {
   return drive;
 }
 
-/** Fahrzeiten Start → jeder Ort und jeder Ort → Ziel. */
+/**
+ * Fahrzeiten Start → jeder Ort und jeder Ort → Ziel, aus einer einzigen Tabelle: nach zwei schnellen Anfragen
+ * hält der Routendienst jede weitere etwa 9 Sekunden auf, zwei schmale Tabellen wären also viel langsamer.
+ */
 async function fetchTimes(from: RoutePoint, to: RoutePoint, places: { lat: number; lon: number }[]) {
   const last = places.length + 1;
-  const path = `/table/v1/driving/${[from, ...places, to].map(coord).join(';')}?annotations=duration`;
-  type Table = { durations: (number | null)[][] };
-  const out = await osrm<Table>(`${path}&sources=0`);
-  const back = await osrm<Table>(`${path}&destinations=${last}`);
-  const direct = out.durations[0][last];
+  const { durations } = await osrm<{ durations: (number | null)[][] }>(`/table/v1/driving/${[from, ...places, to].map(coord).join(';')}?annotations=duration`);
+  const direct = durations[0][last];
   if (direct == null) throw new NoRoute();
-  return { direct, fromStart: out.durations[0].slice(1, last), toEnd: back.durations.slice(1, last).map((r) => r[0]) };
+  return { direct, fromStart: durations[0].slice(1, last), toEnd: durations.slice(1, last).map((r) => r[last]) };
 }
 
 /**
